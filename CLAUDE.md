@@ -1,5 +1,37 @@
 # CLAUDE.md
 
+<!-- verklag:start — sameiginleg blokk í öllum repo-um eigandans. Uppfærð miðlægt; ekki breyta hér heldur í verklag-skillinu. -->
+## Verklag eigandans (gildir alltaf)
+
+Eigandinn skrifar ekki kóða og les hann ekki. Hann stýrir á mannamáli, þú sérð um
+framkvæmd, eftirlit og frásögn. Leiðbeiningarnar `verklag` og `oruggt-ship` (skills)
+lýsa ferlinu í heild. Þetta eru reglurnar sem aldrei víkja, nema kaflinn "Ákvarðanir
+sem gilda" neðst í þessu skjali segi annað um þetta repo:
+
+- **Íslenska, mannamál.** Svör til eigandans, PR-lýsingar og samantektir á íslensku,
+  án tæknimáls nema það skipti máli fyrir ákvörðunina. Reglur um tungumál kóða og
+  skjala í repo-inu sjálfu standa óbreyttar.
+- **Aldrei á main.** `main` er production. Öll vinna á sér-branch, einn afmarkaður
+  hlutur á hverja branch og hvern PR.
+- **Eigandinn mergear.** Opnaðu PR, bíddu eftir að allar athuganir (checks) séu
+  grænar, segðu honum nákvæmlega hvað á að prófa. Smelltu aldrei sjálfur á merge.
+- **Samþykktarskilyrði fyrst.** Áður en byrjað er: 1 til 3 línur um hvað notandinn á
+  að geta gert þegar verkið er rétt. Það er það sem eigandinn prófar í lokin.
+- **Sannreynt áður en sagt er tilbúið.** Keyrðu typecheck, lint og próf sem repo-ið
+  hefur. Ef eitthvað fellur, segðu það með úttakinu, ekki "ætti að virka".
+- **Sjálfstæð rýni.** Ferskur subagent, stilltur á mikla hugsun (hátt effort), les
+  hvert diff eins og hann treysti ekki höfundinum, áður en PR er opnaður. Subagents
+  sem aðeins leita og lesa fá litla hugsun (lágt effort).
+- **Engir lyklar í samtali eða git.** Lyklar búa í umhverfisbreytum hýsingarinnar
+  (Vercel, Docker, Firebase) eða í network secrets í cloud environment Claude Code.
+  `.env` fer aldrei í commit. Ef lykill lekur: stopp, segja frá, leggja til endurnýjun.
+- **Frávik feitletruð.** Í lokasamantekt er allt sem vék frá beiðninni eða
+  samþykktarskilyrðunum feitletrað, líka ákvarðanir sem þú tókst sjálfur. Ef ekkert
+  vék frá, segðu það berum orðum.
+- **Ákvarðanir sem eiga að gilda áfram** fara í kaflann "Ákvarðanir sem gilda" neðst í
+  þessu skjali, í sama verki og þær eru teknar.
+<!-- verklag:end -->
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## What this is
@@ -117,3 +149,9 @@ Required vars must be set or the app fails; optional vars degrade to a documente
 Each app is a separate deploy (prod domains under `birtingur.app` — NOT the `adplatform.is` naming that appears in older docs/code comments): dashboard → `www.birtingur.app`, API → `api.`, MCP → `mcp.`, serving → **`serving.birtingur.app`** (Vercel V1, Cloudflare Worker V2). Vercel project names are `birtingur-{api,dashboard,mcp,serving}`. The serving subdomain is `serving.`, **not** `serve.` — the `serve.` variant is not attached to anything and returns Vercel's `DEPLOYMENT_NOT_FOUND`. This doc said `serve.` until 2026-08-09, and the snippet shipped for months built against a hostname that did not exist in DNS: it loaded fine and sent every ad request, pixel and click into a black hole, with no error anywhere. Verify a hostname with `curl` before writing it into a config default or into this file. Note: **all four projects skip builds via `turbo-ignore`** (`ignoreCommand` in each app's `vercel.json`, added 2026-08-12): a push that touches neither the app nor its workspace dependencies (`packages/shared` counts for all of them, `packages/snippet`/`packages/widgets` for serving) skips that project's build entirely — docs-only pushes build nothing. Consequences: an empty retrigger commit reports deploy "success" without shipping new code, and the dashboard's older UI-level ignored-build-step setting is superseded by the vercel.json command (clear the UI setting if both ever disagree). `turbo-ignore` is deprecated upstream in favor of `turbo query affected`, kept deliberately: it alone handles `VERCEL_GIT_PREVIOUS_SHA` (compare against the last deployed commit, not `HEAD^`) automatically, and it fails open — on any error it proceeds with the build. There is **no separate snippet CDN**: the serving app's build compiles `packages/snippet` and copies it to `apps/serving/public/widget.js`, so publishers embed `https://serving.birtingur.app/widget.js` from the serving origin itself (`generateSnippet` in `apps/api/src/lib/snippet.ts` hands out exactly that). The Cloudflare R2 CDN in the original specs was never built — treat any `cdn.*` host anywhere as fiction. Firestore + Redis (Upstash) are the `ada-prod` project/database. The five crons (`cron-accrue` every 15 min, `cron-aggregate` hourly, `cron-refresh-cache` every 10 min, `cron-payouts` monthly, `cron-reconcile` daily; see `apps/api/vercel.json`) run on Vercel schedules and are the only writers of accrual/stats/payouts — `cron-reconcile` is the exception, it's read-only and only alerts on drift.
 
 **Preview deploys**: Vercel builds a preview on every PR, but **crons only fire on production** — previews never run accrual/aggregation/payouts on their own. Previews share the same `ada-prod` Firestore/Redis unless you point their env vars elsewhere, so the five cron entrypoints are guarded fail-closed (`apps/api/src/lib/preview-guard.ts`, wired into `cron-accrue`/`cron-aggregate`/`cron-payouts`/`cron-refresh-cache`/`cron-reconcile`): hitting them on a deploy where `VERCEL_ENV === 'preview'` now returns `403 { error: 'preview_blocked' }` instead of running. To exercise the money flow against a preview, first point that preview's env vars at an isolated staging Firebase project + Redis database (see `docs/deployment.md`), then set `ALLOW_PREVIEW_CRONS=true` on the preview environment and hit the cron endpoints manually: `curl -H "Authorization: Bearer $CRON_SECRET" https://<preview-url>/api/cron-accrue`. `cron-diagnostics` is unguarded (read-only, no schedule) and safe to hit on any preview.
+
+## Ákvarðanir sem gilda
+
+Ákvarðanir eigandans sem eiga að halda milli verka. Bætt við í sama verki og þær eru teknar.
+
+- (engar skráðar enn)
