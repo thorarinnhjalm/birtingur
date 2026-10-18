@@ -1,6 +1,7 @@
 # CLAUDE.md
 
 <!-- verklag:start — sameiginleg blokk í öllum repo-um eigandans. Uppfærð miðlægt; ekki breyta hér heldur í verklag-skillinu. -->
+
 ## Verklag eigandans (gildir alltaf)
 
 Eigandinn skrifar ekki kóða og les hann ekki. Hann stýrir á mannamáli, þú sérð um
@@ -29,7 +30,7 @@ sem gilda" neðst í þessu skjali segi annað um þetta repo:
   samþykktarskilyrðunum feitletrað, líka ákvarðanir sem þú tókst sjálfur. Ef ekkert
   vék frá, segðu það berum orðum.
 - **Ákvarðanir sem eiga að gilda áfram** fara í kaflann "Ákvarðanir sem gilda" neðst í
-  þessu skjali, í sama verki og þær eru teknar.
+þessu skjali, í sama verki og þær eru teknar.
 <!-- verklag:end -->
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
