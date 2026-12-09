@@ -6,11 +6,92 @@ import type {
 } from '@ada/shared';
 import { AppError } from '../../lib/errors.js';
 import type { SiteContext } from './index.js';
-import type { CreativeGenerator } from './gemini.js';
+import {
+  pickAspectRatioForSize,
+  type CreativeGenerator,
+  type NanoBananaAspectRatio,
+  type ReferenceImageInput,
+} from './gemini.js';
 import type { CreativeUploader } from './storage.js';
+import { ssrfGuardedFetchBinary } from './ssrf.js';
 import { renderBannerSvg, type TemplateId } from './templates.js';
 import { renderSvgToPng } from './render.js';
 import { savePreviewManifest } from './previews.js';
+
+const MAX_OG_IMAGE_BYTES = 2 * 1024 * 1024;
+const OG_IMAGE_OVERALL_TIMEOUT_MS = 4_000;
+
+/**
+ * Sniffs actual PNG, JPEG, or WebP magic bytes instead of trusting an external
+ * server's `Content-Type` header. A soft-404 HTML page or SVG masquerading as
+ * `image/jpeg` would otherwise cause Gemini to 400 on every aspect-ratio bucket.
+ */
+export function detectImageMimeFromMagicBytes(
+  buf: Buffer,
+): 'image/png' | 'image/jpeg' | 'image/webp' | null {
+  if (buf.length < 12) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  // WebP: "RIFF" .... "WEBP"
+  if (
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+/**
+ * Best-effort SSRF-guarded fetch of the landing page's `og:image` to pass as a
+ * visual product/brand reference to Nano Banana 3. Bounded to 4s overall so a
+ * slow external host cannot eat into Vercel's 60s function limit; never throws.
+ */
+async function fetchOgImageReference(ogImageUrl: string): Promise<ReferenceImageInput | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const fetchPromise = ssrfGuardedFetchBinary(ogImageUrl, { maxBytes: MAX_OG_IMAGE_BYTES });
+    const timeoutPromise = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), OG_IMAGE_OVERALL_TIMEOUT_MS);
+    });
+    const res = await Promise.race([fetchPromise, timeoutPromise]);
+    if (!res || res.truncated || res.body.length === 0) return null;
+    const mimeType = detectImageMimeFromMagicBytes(res.body);
+    if (!mimeType) return null;
+    return {
+      data: res.body,
+      base64: res.body.toString('base64'),
+      mimeType,
+      role: 'product',
+    };
+  } catch (err) {
+    console.warn('[render-variant] ogImage fetch skipped:', err);
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export interface RenderCreativeVariantParams {
   /** Already-fetched manifest (routes/creatives.ts fetches it once, to
@@ -73,51 +154,79 @@ export async function renderCreativeVariant(
     siteName: manifest.extract?.siteName ?? '',
     ogImage: manifest.extract?.ogImage,
     // Logo acquisition already happened at the copy step (see copy.ts) and
-    // its result is persisted on `manifest.logo`, not re-derived here — this
-    // reconstructed context is only used for background-image generation,
-    // which never reads logoCandidates.
+    // its result is persisted on `manifest.logo`, not re-derived here.
     logoCandidates: [],
   };
 
-  // One background call for the whole variant, reused across every
-  // requested size — generating a fresh image per size would multiply the
-  // per-render Gemini image cost by however many sizes were requested, for
-  // no visual benefit (`preserveAspectRatio="xMidYMid slice"` lets one
-  // ambient image crop cleanly to any banner aspect ratio).
-  const backgroundPng =
-    templateId === 'bold' ? await generator.generateBackground(ctx, variantIndex) : null;
-  // Base64-encode ONCE per variant, not once per size inside renderBannerSvg
-  // — the encoded data-URI string can be megabytes, and redoing that work
-  // per requested size was a meaningful contributor to risking the render
-  // function's maxDuration in the original one-shot implementation.
-  const backgroundPngBase64 = backgroundPng ? backgroundPng.toString('base64') : null;
+  // Fetch advertiser logo and (for 'bold') landing-page og:image in parallel
+  // so external image fetching never adds sequential latency before Gemini.
+  const logoMime: 'image/png' | 'image/jpeg' = manifest.logo?.mime ?? 'image/png';
+  const [logoBuffer, ogRef] = await Promise.all([
+    manifest.logo
+      ? uploader.download(manifest.logo.storagePath).catch((err) => {
+          console.warn('[render-variant] logo download failed, rendering without logo:', err);
+          return null;
+        })
+      : Promise.resolve(null),
+    templateId === 'bold' && ctx.ogImage
+      ? fetchOgImageReference(ctx.ogImage)
+      : Promise.resolve(null),
+  ]);
+  const logoPngBase64 = logoBuffer ? logoBuffer.toString('base64') : null;
 
-  // Advertiser logo (creative-logo-embed, 2026-08-08 design): fetched once
-  // per variant render, same as the background image above. A missing or
-  // failed download is never worth failing the whole render — warn and
-  // render without the logo, exactly like every other best-effort asset in
-  // this pipeline (background generation already degrades the same way when
-  // GEMINI_API_KEY is absent).
-  let logoPngBase64: string | null = null;
-  let logoMime: 'image/png' | 'image/jpeg' = 'image/png';
-  if (manifest.logo) {
-    try {
-      const logoBuffer = await uploader.download(manifest.logo.storagePath);
-      logoPngBase64 = logoBuffer.toString('base64');
-      logoMime = manifest.logo.mime;
-    } catch (err) {
-      console.warn('[render-variant] logo download failed, rendering without logo:', err);
+  // Group requested IAB sizes into Nano Banana 3 aspect-ratio buckets (e.g.
+  // 728x90 + 980x120 share one 8:1 call; 300x250 gets 4:3; 300x600 gets 9:16)
+  // and generate each unique bucket in parallel. That gives every banner shape
+  // a natively composed visual without multiplying calls for same-ratio sizes.
+  const backgroundsByRatio = new Map<
+    NanoBananaAspectRatio,
+    { base64: string; mimeType: 'image/png' | 'image/jpeg' }
+  >();
+  if (templateId === 'bold') {
+    const referenceImages: ReferenceImageInput[] = [];
+    if (ogRef) referenceImages.push(ogRef);
+    if (logoBuffer && logoPngBase64) {
+      referenceImages.push({
+        data: logoBuffer,
+        base64: logoPngBase64,
+        mimeType: logoMime,
+        role: 'logo',
+      });
+    }
+
+    const uniqueRatios = Array.from(
+      new Set(sizes.map((s) => pickAspectRatioForSize(s.width, s.height))),
+    );
+    const results = await Promise.all(
+      uniqueRatios.map(async (aspectRatio) => {
+        const bg = await generator.generateBackground(ctx, variantIndex, {
+          aspectRatio,
+          referenceImages: referenceImages.length > 0 ? referenceImages : undefined,
+        });
+        return { aspectRatio, bg };
+      }),
+    );
+    for (const { aspectRatio, bg } of results) {
+      if (bg) {
+        backgroundsByRatio.set(aspectRatio, {
+          base64: bg.buffer.toString('base64'),
+          mimeType: bg.mimeType,
+        });
+      }
     }
   }
 
   const images: GeneratedPreviewImage[] = [];
   for (const size of sizes) {
+    const ratio = pickAspectRatioForSize(size.width, size.height);
+    const bg = backgroundsByRatio.get(ratio);
     const svg = renderBannerSvg({
       width: size.width,
       height: size.height,
       copy,
       templateId,
-      backgroundPng: backgroundPngBase64,
+      backgroundPng: bg?.base64 ?? null,
+      backgroundMime: bg?.mimeType,
       logoPng: logoPngBase64,
       logoMime,
     });
