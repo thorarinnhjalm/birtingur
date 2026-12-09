@@ -203,7 +203,7 @@ describe('runReconciliation', () => {
     publisherId: string,
     netIsk: number,
     status: Payout['status'],
-    periodEnd: Date = new Date(Date.UTC(2026, 6, 31, 23, 59, 59)),
+    periodEnd: Date = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
   ) {
     const periodStart = new Date(periodEnd.getTime() - 30 * 24 * 60 * 60 * 1000);
     const payout: Payout = PayoutSchema.parse({
@@ -575,8 +575,15 @@ describe('runReconciliation', () => {
     // matter which side of the month boundary it falls on (basisAsOfLastRun
     // is <= 0 either way), so this fixture needs no anchoring.
     const fortyFiveDaysAgo = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000);
+    const recentPeriodEnd = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
     await creditPublisherLedger(publisherId, 15_000, fortyFiveDaysAgo);
-    await writePayoutDoc('pay_pub_pending_covered_202607', publisherId, 15_000, 'pending');
+    await writePayoutDoc(
+      'pay_pub_pending_covered_202607',
+      publisherId,
+      15_000,
+      'pending',
+      recentPeriodEnd,
+    );
 
     const report = await runReconciliation();
 
