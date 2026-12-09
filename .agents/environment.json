@@ -1,0 +1,3 @@
+{
+  "install": "if [ \"$(pnpm --version 2>/dev/null)\" != \"9.0.0\" ] || grep -q '^# Shebang-less on purpose' \"$(command -v pnpm)\" 2>/dev/null; then npm install -g --force pnpm@9.0.0; fi && pnpm install --frozen-lockfile && (command -v firebase >/dev/null 2>&1 || npm install -g firebase-tools@15) && pnpm --filter @ada/shared build"
+}
