@@ -80,6 +80,7 @@ Reglur:
             },
           },
         }),
+        signal: globalThis.AbortSignal.timeout(15_000),
       },
     );
 
