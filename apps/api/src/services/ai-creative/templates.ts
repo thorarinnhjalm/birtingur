@@ -19,6 +19,9 @@ export interface RenderBannerInput {
    * care about the per-size cost.
    */
   backgroundPng?: Buffer | string | null;
+  /** Data-URI mime for `backgroundPng`. Defaults to `'image/png'` (Nano Banana 3
+   * returns `'image/jpeg'` for opaque images). */
+  backgroundMime?: 'image/png' | 'image/jpeg';
   /** Advertiser logo (creative-logo-embed, 2026-08-08 design), same
    * Buffer-or-base64 contract as `backgroundPng`. Absent/null = no logo,
    * render exactly as before this feature. */
@@ -582,9 +585,24 @@ export function renderBannerSvg(input: RenderBannerInput): string {
       : input.backgroundPng!.toString('base64')
     : null;
 
+  const backgroundMime = input.backgroundMime ?? 'image/png';
+  const isTall = height > width;
+  const gradAttrs = isTall
+    ? 'x1="0%" y1="0%" x2="0%" y2="100%"'
+    : 'x1="0%" y1="0%" x2="100%" y2="0%"';
+  // Directional scrim: keeps >= SCRIM_OPACITY (0.62, WCAG AA >= 4.5:1 even over
+  // pure white) across the entire headline/copy zone while opening up toward the
+  // visual/product edge so Nano Banana 3 artwork shines through.
   const backgroundLayer = useBackground
-    ? `<image href="data:image/png;base64,${backgroundPngBase64}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" />
-       <rect x="0" y="0" width="${width}" height="${height}" fill="${SCRIM_COLOR}" fill-opacity="${SCRIM_OPACITY}" />`
+    ? `<defs>
+         <linearGradient id="birtingur-scrim" ${gradAttrs}>
+           <stop offset="0%" stop-color="${SCRIM_COLOR}" stop-opacity="0.78" />
+           <stop offset="60%" stop-color="${SCRIM_COLOR}" stop-opacity="${SCRIM_OPACITY}" />
+           <stop offset="100%" stop-color="${SCRIM_COLOR}" stop-opacity="0.18" />
+         </linearGradient>
+       </defs>
+       <image href="data:${backgroundMime};base64,${backgroundPngBase64}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" />
+       <rect x="0" y="0" width="${width}" height="${height}" fill="url(#birtingur-scrim)" />`
     : `<rect x="0" y="0" width="${width}" height="${height}" fill="${palette.bg}" />`;
 
   const headlineBox = layout.boxes.headline!;

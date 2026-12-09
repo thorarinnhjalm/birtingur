@@ -1,5 +1,9 @@
 import type { GeneratedCopyVariant } from '@ada/shared';
-import type { CreativeGenerator } from './gemini.js';
+import type {
+  CreativeGenerator,
+  GenerateBackgroundOptions,
+  GeneratedBackgroundImage,
+} from './gemini.js';
 import type { SiteContext } from './index.js';
 import { ruleBasedCopyVariants } from './index.js';
 
@@ -16,7 +20,11 @@ export class StubCreativeGenerator implements CreativeGenerator {
     return ruleBasedCopyVariants(ctx, n);
   }
 
-  async generateBackground(_ctx: SiteContext, _variantIndex: number): Promise<Buffer | null> {
+  async generateBackground(
+    _ctx: SiteContext,
+    _variantIndex: number,
+    _options?: GenerateBackgroundOptions,
+  ): Promise<GeneratedBackgroundImage | null> {
     return null;
   }
 }
