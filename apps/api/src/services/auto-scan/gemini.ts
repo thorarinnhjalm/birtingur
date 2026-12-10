@@ -1,6 +1,10 @@
 import type { AutoScanner, ScanInput, ScanReturn } from './index.js';
 import { StubAutoScanner } from './stub.js';
 import { SENSITIVE_AD_CATEGORY_SLUGS } from '@ada/shared';
+import { ssrfGuardedFetchBinary } from '../ai-creative/ssrf.js';
+
+const MAX_SCAN_IMAGE_BYTES = 5 * 1024 * 1024;
+const GEMINI_SCAN_TIMEOUT_MS = 15_000;
 
 // When Gemini is unavailable, flag for manual review rather than auto-approving.
 // Auto-approving via the stub on a transient outage would permanently clear
@@ -32,18 +36,20 @@ export class GeminiAutoScanner implements AutoScanner {
     }
 
     try {
-      // Fetch the image and convert to base64
-      const imageResponse = await fetch(input.imageUrl, {
-        signal: globalThis.AbortSignal.timeout(8000),
+      // Fetch the image through the SSRF guard with a 5 MB cap (raw fetch +
+      // unbounded arrayBuffer would allow private-IP SSRF and memory exhaustion).
+      const fetched = await ssrfGuardedFetchBinary(input.imageUrl, {
+        maxBytes: MAX_SCAN_IMAGE_BYTES,
       });
-      if (!imageResponse.ok) {
-        console.warn('GeminiAutoScanner: Failed to fetch image, flagging for manual review');
+      if (fetched.truncated || fetched.body.length === 0) {
+        console.warn(
+          'GeminiAutoScanner: Image empty or exceeds size cap, flagging for manual review',
+        );
         return failClosed();
       }
 
-      const imageBuffer = await imageResponse.arrayBuffer();
-      const base64Image = Buffer.from(imageBuffer).toString('base64');
-      const contentType = imageResponse.headers.get('content-type') || 'image/png';
+      const base64Image = fetched.body.toString('base64');
+      const contentType = fetched.contentType?.split(';')[0]?.trim() || 'image/png';
 
       // Click URL and OCR hint are advertiser-supplied text (as of the AI
       // creative-assistance pipeline, ocrTextHint may even be Gemini-authored
@@ -139,6 +145,7 @@ Respond with a JSON object.`;
               },
             },
           }),
+          signal: globalThis.AbortSignal.timeout(GEMINI_SCAN_TIMEOUT_MS),
         },
       );
 

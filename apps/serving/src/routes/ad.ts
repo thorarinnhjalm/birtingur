@@ -90,12 +90,16 @@ adRoute.get('/', async (c) => {
   }
 
   // No token means no consented identifier, so there is nothing to cap against.
-  const visitorImpressionsToday =
-    consentParam === 'full' && token ? await getVisitorImpressionsToday(token) : {};
-
+  // Run all three independent Redis lookups in parallel to avoid two extra
+  // sequential Upstash HTTPS round-trips on every ad request.
   const campaignIds = Array.from(new Set(slot.activeCreatives.map((ac) => ac.campaignId)));
-  const budgets = await getRemainingBudgets(campaignIds);
-  const pace = await getPaceState(campaignIds);
+  const [visitorImpressionsToday, budgets, pace] = await Promise.all([
+    consentParam === 'full' && token
+      ? getVisitorImpressionsToday(token)
+      : Promise.resolve<Record<string, number>>({}),
+    getRemainingBudgets(campaignIds),
+    getPaceState(campaignIds),
+  ]);
   const fundedSlot = {
     ...slot,
     activeCreatives: slot.activeCreatives.filter((ac) => {

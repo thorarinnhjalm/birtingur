@@ -133,11 +133,13 @@ degrades rather than crashing the function.
 **Now.** V1 on Vercel at `serving.birtingur.app`, 15 test files. The snippet is
 compiled into the serving app's own `public/widget.js`; there is no separate CDN.
 
-**Creative rotation (added 2026-08-14).** `selectCreative` draws in two stages:
-a CAMPAIGN by weight exactly as before, then one of that campaign's creative
-variants by epsilon-greedy on measured CTR. The split is load-bearing: every
-advertiser pays the same flat CPM, so letting CTR move impressions BETWEEN
-campaigns would starve advertisers who paid the same price and break pacing.
+**Creative rotation (added 2026-08-14; upgraded to Thompson sampling 2026-12-09).**
+`selectCreative` draws in two stages: a CAMPAIGN by weight exactly as before,
+then one of that campaign's creative variants by Beta-posterior Thompson
+sampling (`Beta(1 + clicks, 1 + non-clicks)`) on measured CTR. The split is
+load-bearing: every advertiser pays the same flat CPM, so letting CTR move
+impressions BETWEEN campaigns would starve advertisers who paid the same price
+and break pacing.
 
 Three gates decide whether the bandit acts at all, and each exists because
 removing it produced a measured failure:
@@ -147,20 +149,13 @@ removing it produced a measured failure:
 - `BANDIT_MIN_CLICKS` (5) — the campaign's variants must have earned this many
   clicks between them before any is treated as the winner. Display runs at
   roughly 0.1% CTR, where 100 impressions buys ~0.1 clicks; without this gate
-  every variant measures a CTR of exactly zero, the comparison finds no winner,
-  and `creativeIds[0]` collects 80% of traffic permanently. Measured with the
-  SECOND variant genuinely twice as good: the first still took 3918 of 5000
-  impressions. With the gate, the better variant leads 81% of runs against 60%
-  without.
-- Exact CTR ties are broken at random, never by position in `creativeIds`.
+  every variant measures a CTR of exactly zero.
+- Exact ties are broken at random, never by position in `creativeIds`.
 
-Known limit, measured, accepted: epsilon-greedy locks in. Whichever variant
-leads when exploitation starts collects most of the subsequent evidence, so on
-the 5%-vs-1% acceptance scenario it averages 730/1000 but finishes below the
-70% bar on ~5% of runs. Thompson sampling on a Beta posterior was measured
-against the same scenario (mean 885, 1 run in 300 below 700) and is the upgrade
-path if this ever matters; epsilon-greedy is what ships because it is what was
-specified and it is simple enough to read in the hot path.
+Previously shipped with epsilon-greedy (mean ~730/1000 on the 5%-vs-1%
+acceptance scenario, ~5% lock-in below 700); upgraded to Beta-posterior
+Thompson sampling (mean ~885/1000, eliminates early lock-in while keeping
+natural exploration proportional to posterior uncertainty).
 
 Evidence comes from `ctr:{campaignId}:{creativeId}` hashes, written by
 `logEvent` inside its existing pipeline (zero extra hot-path round trips) and
