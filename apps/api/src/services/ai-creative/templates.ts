@@ -282,6 +282,9 @@ export function computeBannerLayout(input: {
    * every existing caller that doesn't pass it gets byte-identical geometry
    * to before this fix. */
   hasLogo?: boolean;
+  /** Source logo aspect ratio (width / height), clamped to [0.75, 2.5].
+   * Defaults to 2.5 (widest possible chip) when omitted by direct callers. */
+  logoAspectRatio?: number;
 }): BannerLayoutResult {
   const { width, height, copy } = input;
   const tier = tierFor(width, height);
@@ -311,9 +314,10 @@ export function computeBannerLayout(input: {
     // discovering the overlap only after text has already been laid out.
     let headlineStartX = padX;
     if (input.hasLogo) {
-      const rightChip = logoChipGeometry(width, height, 'bottom-right');
+      const ratio = input.logoAspectRatio ?? MAX_LOGO_ASPECT_RATIO;
+      const rightChip = logoChipGeometry(width, height, 'bottom-right', ratio);
       if (boxesOverlap(rightChip.box, ctaBox)) {
-        const leftChip = logoChipGeometry(width, height, 'bottom-left');
+        const leftChip = logoChipGeometry(width, height, 'bottom-left', ratio);
         headlineStartX = Math.max(headlineStartX, leftChip.box.x + leftChip.box.w + gap);
       }
     }
@@ -498,24 +502,83 @@ function ctaPillSvg(box: Box, text: string, fontSize: number, bg: string, fg: st
     <text x="${box.x + box.w / 2}" y="${box.y + box.h / 2 + fontSize * 0.35}" font-family="Inter" font-weight="700" font-size="${fontSize}" fill="${fg}" text-anchor="middle">${escapeXml(text)}</text>`;
 }
 
-/** Fixed-size logo chip geometry (2026-08-08 design): height-driven box, so
- * extreme aspect ratios of the source logo can't break layout (rendered with
- * `preserveAspectRatio="meet"`). Computed once and shared between the
- * collision check and the SVG emitter so the two can never disagree about
- * where the chip sits. */
+const MIN_LOGO_ASPECT_RATIO = 0.75;
+const MAX_LOGO_ASPECT_RATIO = 2.5;
+
+/**
+ * Reads PNG IHDR or JPEG SOF pixel dimensions directly from the raw bytes
+ * (no full decode) to compute the source logo's natural aspect ratio.
+ * Returns null if the buffer isn't a recognizable PNG/JPEG header.
+ */
+function detectLogoAspectRatio(buffer: Buffer): number | null {
+  // PNG: 8-byte signature + length (4) + "IHDR" (4) + width (4 BE) + height (4 BE)
+  if (
+    buffer.length >= 24 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer.toString('ascii', 12, 16) === 'IHDR'
+  ) {
+    const w = buffer.readUInt32BE(16);
+    const h = buffer.readUInt32BE(20);
+    return w > 0 && h > 0 ? w / h : null;
+  }
+  // JPEG: scan for SOF0/SOF1/SOF2
+  if (buffer.length >= 4 && buffer[0] === 0xff && buffer[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 1 < buffer.length) {
+      if (buffer[offset] !== 0xff) return null;
+      while (offset < buffer.length && buffer[offset] === 0xff) offset++;
+      if (offset >= buffer.length) return null;
+      const marker = buffer[offset]!;
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        offset += 1;
+        continue;
+      }
+      if (marker === 0xd9 || marker === 0xda || offset + 3 > buffer.length) return null;
+      const segLen = buffer.readUInt16BE(offset + 1);
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        if (segLen < 7 || offset + 8 > buffer.length) return null;
+        const h = buffer.readUInt16BE(offset + 4);
+        const w = buffer.readUInt16BE(offset + 6);
+        return w > 0 && h > 0 ? w / h : null;
+      }
+      if (segLen < 2) return null;
+      offset += 1 + segLen;
+    }
+  }
+  return null;
+}
+
+/**
+ * Logo chip geometry: height-driven box whose width adapts to the source
+ * logo's real aspect ratio (clamped to [0.75, 2.5]), so a square 1:1 icon
+ * renders as a crisp square badge instead of a wide white pill with empty
+ * side wings. On `strip` banners (728x90, 980x120) the chip is vertically
+ * centered to align cleanly with the single-row headline and CTA pill.
+ */
 function logoChipGeometry(
   width: number,
   height: number,
   anchor: 'bottom-right' | 'bottom-left',
+  logoAspectRatio: number = MAX_LOGO_ASPECT_RATIO,
 ): { box: Box; imgX: number; imgY: number; imgW: number; imgH: number } {
-  const imgH = Math.round(Math.min(Math.max(height * 0.18, 20), 56));
-  const imgW = Math.round(imgH * 2.5);
-  const pad = Math.round(imgH * 0.15);
+  const tier = tierFor(width, height);
+  const clampedRatio = Number.isFinite(logoAspectRatio)
+    ? clamp(logoAspectRatio, MIN_LOGO_ASPECT_RATIO, MAX_LOGO_ASPECT_RATIO)
+    : MAX_LOGO_ASPECT_RATIO;
+  const imgH =
+    tier === 'strip'
+      ? Math.round(clamp(height * 0.36, 26, 48))
+      : Math.round(clamp(height * 0.18, 22, 56));
+  const imgW = Math.round(imgH * clampedRatio);
+  const pad = Math.max(4, Math.round(imgH * 0.15));
   const margin = Math.max(8, Math.round(width * 0.03));
   const chipW = imgW + pad * 2;
   const chipH = imgH + pad * 2;
   const x = anchor === 'bottom-left' ? margin : width - margin - chipW;
-  const y = height - margin - chipH;
+  const y = tier === 'strip' ? Math.round((height - chipH) / 2) : height - margin - chipH;
   return { box: { x, y, w: chipW, h: chipH }, imgX: x + pad, imgY: y + pad, imgW, imgH };
 }
 
@@ -523,61 +586,65 @@ function boxesOverlap(a: Box, b: Box): boolean {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
-/** Fixed-position logo chip (2026-08-08 design): white chip so contrast
- * never depends on the logo's colors — same philosophy as SCRIM for text.
- * Height-driven box; extreme aspect ratios cannot break the layout
- * (preserveAspectRatio="meet").
- *
- * Anchor corner is picked per-render, not hardcoded per template: 'bold' and
- * 'light' share the exact same `computeBannerLayout` geometry (only the
- * palette differs), so a static per-template choice would be identically
- * right or identically wrong for both. What actually varies is the CTA
- * pill's position across banner *tiers* — bottom-right in `strip`
- * (728x90, 980x120) and `compact` (320x100), bottom-left in `stacked`
- * (300x250, 300x600). Defaulting to bottom-right and switching to
- * bottom-left only when that would overlap the actual computed CTA box
- * handles every current and future IAB size correctly, instead of guessing
- * per template. See task-4-report.md for the box-math that confirms this
- * avoids CTA collisions across all of IAB_STANDARD_SIZES. */
 function logoChipLayer(
   width: number,
   height: number,
   logoPngBase64: string,
   mime: 'image/png' | 'image/jpeg',
   ctaBox: Box | null,
+  logoAspectRatio: number,
 ): string {
-  const right = logoChipGeometry(width, height, 'bottom-right');
+  const right = logoChipGeometry(width, height, 'bottom-right', logoAspectRatio);
   const geometry =
     ctaBox && boxesOverlap(right.box, ctaBox)
-      ? logoChipGeometry(width, height, 'bottom-left')
+      ? logoChipGeometry(width, height, 'bottom-left', logoAspectRatio)
       : right;
   const { box, imgX, imgY, imgW, imgH } = geometry;
+  const chipRx = Math.round(box.h * 0.2);
+  const imgRx = Math.max(2, Math.round(chipRx * 0.65));
   return `<g class="logo-chip">
-    <rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" rx="${Math.round(box.h * 0.18)}"
-      fill="#ffffff" fill-opacity="0.94" stroke="#e2e8f0" stroke-width="1"/>
+    <rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" rx="${chipRx}"
+      fill="#ffffff" fill-opacity="0.96" stroke="#e2e8f0" stroke-width="1"/>
+    <defs>
+      <clipPath id="logo-img-clip">
+        <rect x="${imgX}" y="${imgY}" width="${imgW}" height="${imgH}" rx="${imgRx}" />
+      </clipPath>
+    </defs>
     <image href="data:${mime};base64,${logoPngBase64}" x="${imgX}" y="${imgY}"
-      width="${imgW}" height="${imgH}" preserveAspectRatio="xMidYMid meet"/>
+      width="${imgW}" height="${imgH}" preserveAspectRatio="xMidYMid meet" clip-path="url(#logo-img-clip)"/>
   </g>`;
 }
 
 export function renderBannerSvg(input: RenderBannerInput): string {
   const { width, height, copy, templateId } = input;
   const palette = PALETTE[templateId];
-  // Computed up front (rather than separately near the chip-emission code
-  // below) so `hasLogo` and the chip's own draw condition are gated on the
-  // EXACT same truthy check — ride-along fix (adversarial re-review): the
-  // layout gate used to be `input.logoPng != null` while the chip-drawing
-  // gate below was string truthiness, so an empty-string `logoPng` reserved
-  // headline space for a chip that then never got drawn. A single variable,
-  // checked the same way in both places, makes that class of drift
-  // impossible.
-  const logoPngBase64 =
+  const logoBuffer =
     input.logoPng == null
       ? null
       : typeof input.logoPng === 'string'
+        ? input.logoPng.length > 0
+          ? Buffer.from(input.logoPng, 'base64')
+          : null
+        : input.logoPng.length > 0
+          ? input.logoPng
+          : null;
+  const logoPngBase64 =
+    logoBuffer == null
+      ? null
+      : typeof input.logoPng === 'string'
         ? input.logoPng
-        : input.logoPng.toString('base64');
-  const layout = computeBannerLayout({ width, height, copy, hasLogo: !!logoPngBase64 });
+        : logoBuffer.toString('base64');
+  const logoAspectRatio =
+    logoBuffer != null
+      ? (detectLogoAspectRatio(logoBuffer) ?? MAX_LOGO_ASPECT_RATIO)
+      : MAX_LOGO_ASPECT_RATIO;
+  const layout = computeBannerLayout({
+    width,
+    height,
+    copy,
+    hasLogo: !!logoPngBase64,
+    logoAspectRatio,
+  });
   const useBackground = templateId === 'bold' && !!input.backgroundPng;
   const backgroundPngBase64 = useBackground
     ? typeof input.backgroundPng === 'string'
@@ -647,7 +714,14 @@ export function renderBannerSvg(input: RenderBannerInput): string {
   );
 
   const logoLayer = logoPngBase64
-    ? logoChipLayer(width, height, logoPngBase64, input.logoMime ?? 'image/png', ctaBox)
+    ? logoChipLayer(
+        width,
+        height,
+        logoPngBase64,
+        input.logoMime ?? 'image/png',
+        ctaBox,
+        logoAspectRatio,
+      )
     : '';
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
