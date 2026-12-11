@@ -1106,7 +1106,9 @@ function PublisherHome() {
                   <button
                     onClick={downloadSlotsCsv}
                     className="cursor-pointer rounded-lg border border-slate-200 bg-white p-2 transition-colors hover:bg-slate-50"
+                    type="button"
                     title="Sækja CSV skýrslu"
+                    aria-label="Sækja CSV skýrslu"
                   >
                     <Download size={18} />
                   </button>

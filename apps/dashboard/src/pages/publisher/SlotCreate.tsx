@@ -159,7 +159,9 @@ export default function SlotCreate() {
 
           {/* Verðlagning (föst á vettvangnum) */}
           <div className="bg-blue-50/40 border border-blue-200/80 rounded-lg p-5 flex gap-3 text-xs font-semibold text-slate-655">
-            <span className="material-symbols-outlined text-primary mt-0.5">info</span>
+            <span className="material-symbols-outlined text-primary mt-0.5" aria-hidden="true">
+              info
+            </span>
             <div>
               <h4 className="font-bold text-slate-900 text-sm">Flöt verðlagning (Flat CPM)</h4>
               <p className="leading-relaxed text-slate-500 mt-1 font-medium">

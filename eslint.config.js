@@ -26,13 +26,13 @@ module.exports = [
         setTimeout: 'readonly',
         clearTimeout: 'readonly',
         navigator: 'readonly',
-        alert: 'readonly',
-        confirm: 'readonly',
         React: 'readonly',
         URLSearchParams: 'readonly',
         localStorage: 'readonly',
         sessionStorage: 'readonly',
         HTMLButtonElement: 'readonly',
+        HTMLDialogElement: 'readonly',
+        HTMLElement: 'readonly',
         HTMLDivElement: 'readonly',
         HTMLInputElement: 'readonly',
         HTMLSelectElement: 'readonly',
@@ -52,6 +52,10 @@ module.exports = [
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
       ],
       '@typescript-eslint/no-explicit-any': 'off',
+      // Browser alert()/confirm()/prompt() are unstyled, block the page and
+      // cannot be reached by our tests. Use InlineAlert or useConfirm() from
+      // apps/dashboard/src/components/ui instead.
+      'no-alert': 'error',
       'no-empty': 'warn',
       'no-useless-assignment': 'warn',
     },

@@ -1,7 +1,8 @@
 import { lazy, Suspense } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/auth-context';
 import { LoadingState } from '@/components/ui/LoadingState';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 const SignIn = lazy(() => import('@/pages/SignIn'));
 const RoleSelect = lazy(() => import('@/pages/RoleSelect'));
@@ -60,62 +61,67 @@ function AdminProtected({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  // Moving to another page clears a shown error, so one broken screen does not
+  // lock the user out of the rest of the app.
+  const { pathname } = useLocation();
   return (
-    <Suspense fallback={<PageFallback />}>
-      <Routes>
-        <Route path="/sign-in" element={<SignIn />} />
-        <Route
-          path="/role"
-          element={
-            <Protected>
-              <RoleSelect />
-            </Protected>
-          }
-        />
-        <Route
-          path="/advertiser/*"
-          element={
-            <Protected>
-              <AdvertiserDashboard />
-            </Protected>
-          }
-        />
-        <Route
-          path="/publisher/*"
-          element={
-            <Protected>
-              <PublisherDashboard />
-            </Protected>
-          }
-        />
-        <Route
-          path="/admin/*"
-          element={
-            <AdminProtected>
-              <AdminOverview />
-            </AdminProtected>
-          }
-        />
-        <Route path="/" element={<LandingPage />} />
-        <Route path="/vibers" element={<Vibers />} />
-        <Route path="/serfraedingar" element={<Serfraedingar />} />
-        <Route path="/bjarni" element={<Bjarni />} />
-        <Route path="/tryggvi" element={<Tryggvi />} />
-        <Route path="/datera" element={<Tryggvi />} />
-        <Route path="/auglysendur" element={<AdvertiserLanding />} />
-        <Route path="/auglysendur/:region" element={<AdvertiserLanding />} />
-        <Route path="/midlar" element={<PublisherLanding />} />
-        <Route path="/midlar/:region" element={<PublisherLanding />} />
-        <Route path="/faq" element={<FaqPage />} />
-        <Route path="/skilmalar" element={<TermsPage />} />
-        <Route path="/handbaekur" element={<BlogOverview />} />
-        <Route path="/handbaekur/:slug" element={<BlogPost />} />
-        <Route path="/en" element={<EnglishLanding />} />
-        <Route path="/en/categories/:slug" element={<EnglishCategoryPage />} />
-        <Route path="/en/guides" element={<EnglishGuideOverview />} />
-        <Route path="/en/guides/:slug" element={<EnglishGuidePage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Suspense>
+    <ErrorBoundary resetKey={pathname}>
+      <Suspense fallback={<PageFallback />}>
+        <Routes>
+          <Route path="/sign-in" element={<SignIn />} />
+          <Route
+            path="/role"
+            element={
+              <Protected>
+                <RoleSelect />
+              </Protected>
+            }
+          />
+          <Route
+            path="/advertiser/*"
+            element={
+              <Protected>
+                <AdvertiserDashboard />
+              </Protected>
+            }
+          />
+          <Route
+            path="/publisher/*"
+            element={
+              <Protected>
+                <PublisherDashboard />
+              </Protected>
+            }
+          />
+          <Route
+            path="/admin/*"
+            element={
+              <AdminProtected>
+                <AdminOverview />
+              </AdminProtected>
+            }
+          />
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/vibers" element={<Vibers />} />
+          <Route path="/serfraedingar" element={<Serfraedingar />} />
+          <Route path="/bjarni" element={<Bjarni />} />
+          <Route path="/tryggvi" element={<Tryggvi />} />
+          <Route path="/datera" element={<Tryggvi />} />
+          <Route path="/auglysendur" element={<AdvertiserLanding />} />
+          <Route path="/auglysendur/:region" element={<AdvertiserLanding />} />
+          <Route path="/midlar" element={<PublisherLanding />} />
+          <Route path="/midlar/:region" element={<PublisherLanding />} />
+          <Route path="/faq" element={<FaqPage />} />
+          <Route path="/skilmalar" element={<TermsPage />} />
+          <Route path="/handbaekur" element={<BlogOverview />} />
+          <Route path="/handbaekur/:slug" element={<BlogPost />} />
+          <Route path="/en" element={<EnglishLanding />} />
+          <Route path="/en/categories/:slug" element={<EnglishCategoryPage />} />
+          <Route path="/en/guides" element={<EnglishGuideOverview />} />
+          <Route path="/en/guides/:slug" element={<EnglishGuidePage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+    </ErrorBoundary>
   );
 }

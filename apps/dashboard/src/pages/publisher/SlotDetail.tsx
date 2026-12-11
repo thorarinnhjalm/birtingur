@@ -98,6 +98,8 @@ export default function SlotDetail() {
       {/* Header and Back nav */}
       <div className="flex items-center gap-3">
         <button
+          type="button"
+          aria-label="Til baka í auglýsingapláss"
           onClick={() => navigate('/publisher/slots')}
           className="p-2 hover:bg-slate-100 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer"
         >
@@ -119,7 +121,10 @@ export default function SlotDetail() {
         <>
           {!slotStats || slotStats.pageviews === 0 ? (
             <div className="p-5 flex items-start gap-4 bg-amber-50 border border-amber-200 rounded-xl shadow-sm animate-fade-in text-xs font-semibold text-slate-700">
-              <span className="material-symbols-outlined text-amber-600 text-[24px] shrink-0">
+              <span
+                className="material-symbols-outlined text-amber-600 text-[24px] shrink-0"
+                aria-hidden="true"
+              >
                 warning
               </span>
               <div className="space-y-1">
@@ -133,7 +138,10 @@ export default function SlotDetail() {
             </div>
           ) : (
             <div className="p-5 flex items-start gap-4 bg-green-50/50 border border-green-200 rounded-xl shadow-sm animate-fade-in text-xs font-semibold text-slate-700">
-              <span className="material-symbols-outlined text-green-600 text-[24px] shrink-0">
+              <span
+                className="material-symbols-outlined text-green-600 text-[24px] shrink-0"
+                aria-hidden="true"
+              >
                 check_circle
               </span>
               <div className="space-y-1">
@@ -270,7 +278,9 @@ export default function SlotDetail() {
 
             {!slotStats || (slotStats.impressions === 0 && slotStats.pageviews === 0) ? (
               <div className="h-48 flex flex-col items-center justify-center text-slate-400 gap-2">
-                <span className="material-symbols-outlined text-3xl">insights</span>
+                <span className="material-symbols-outlined text-3xl" aria-hidden="true">
+                  insights
+                </span>
                 <p className="text-xs font-semibold">Engin gögn enn</p>
               </div>
             ) : (
@@ -468,7 +478,9 @@ export default function SlotDetail() {
           <Card className="p-6 space-y-6">
             <div>
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary text-xl">auto_awesome</span>
+                <span className="material-symbols-outlined text-primary text-xl" aria-hidden="true">
+                  auto_awesome
+                </span>
                 Lifandi forskoðun og prófunarsandkassi
               </h3>
               <p className="text-xs text-slate-400 font-semibold mt-1">
@@ -587,16 +599,22 @@ export default function SlotDetail() {
               <div className="p-5 bg-slate-900 rounded-2xl border border-slate-950 text-slate-100 font-mono text-[11px] leading-relaxed relative animate-fadeIn">
                 <button
                   type="button"
+                  aria-label="Loka niðurstöðu prófunar"
                   onClick={(e) => {
                     e.stopPropagation();
                     setSimulationDetails(null);
                   }}
                   className="absolute top-3 right-3 text-slate-400 hover:text-white p-1 hover:bg-slate-800 rounded transition cursor-pointer border-none bg-transparent"
                 >
-                  <span className="material-symbols-outlined text-sm">close</span>
+                  <span className="material-symbols-outlined text-sm" aria-hidden="true">
+                    close
+                  </span>
                 </button>
                 <div className="flex items-center gap-2 text-emerald-400 font-bold mb-3">
-                  <span className="material-symbols-outlined text-[16px] animate-pulse">
+                  <span
+                    className="material-symbols-outlined text-[16px] animate-pulse"
+                    aria-hidden="true"
+                  >
                     check_circle
                   </span>
                   <span>[HERMUNA-MÆLING] Smellur skráður og rekjað undirritaður!</span>

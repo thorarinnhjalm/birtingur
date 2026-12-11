@@ -3,6 +3,8 @@ import { useAdvertiser } from '@/hooks/useAdvertiser';
 import { useApiKeys, useIssueApiKey, useRevokeApiKey } from '@/hooks/useApiKeys';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/Input';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { ApiKeyPurchasePanel } from '@/components/ApiKeyPurchasePanel';
@@ -25,6 +27,8 @@ export default function Settings() {
   const issueApiKey = useIssueApiKey();
   const revokeApiKey = useRevokeApiKey();
   const [newKey, setNewKey] = useState<string | null>(null);
+  const [apiKeyError, setApiKeyError] = useState<string | null>(null);
+  const { confirm, confirmDialog } = useConfirm();
   const [copiedKey, setCopiedKey] = useState(false);
 
   useEffect(() => {
@@ -37,26 +41,28 @@ export default function Settings() {
 
   const handleGenerateKey = async () => {
     setNewKey(null);
+    setApiKeyError(null);
     try {
       const res = await issueApiKey.mutateAsync('advertiser');
       setNewKey(res.apiKey);
     } catch (err: any) {
-      alert(err.message || 'Ekki tókst að búa til API lykil.');
+      setApiKeyError(err.message || 'Ekki tókst að búa til API lykil.');
     }
   };
 
   const handleRevokeKey = async (id: string) => {
-    if (
-      !window.confirm(
-        'Ertu viss um að þú viljir afturkalla þennan API lykil? Þessi aðgerð er óafturkræf og öll kerfi eða fulltrúar sem nota hann munu hætta að virka strax.',
-      )
-    ) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Afturkalla API lykil?',
+      body: 'Þetta er óafturkræft. Öll kerfi og fulltrúar sem nota lykilinn hætta að virka strax.',
+      confirmLabel: 'Afturkalla lykil',
+      destructive: true,
+    });
+    if (!ok) return;
+    setApiKeyError(null);
     try {
       await revokeApiKey.mutateAsync(id);
     } catch (err: any) {
-      alert(err.message || 'Ekki tókst að afturkalla API lykil.');
+      setApiKeyError(err.message || 'Ekki tókst að afturkalla API lykil.');
     }
   };
 
@@ -223,6 +229,10 @@ export default function Settings() {
             </Button>
           </div>
 
+          {apiKeyError && (
+            <InlineAlert onDismiss={() => setApiKeyError(null)}>{apiKeyError}</InlineAlert>
+          )}
+
           {loadingKeys ? (
             <div className="text-slate-500 text-xs py-4 text-center">Hleð API lyklum...</div>
           ) : apiKeys.length === 0 ? (
@@ -292,7 +302,9 @@ export default function Settings() {
       <Card className="p-6 space-y-4">
         <div>
           <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary text-xl">smart_toy</span>
+            <span className="material-symbols-outlined text-primary text-xl" aria-hidden="true">
+              smart_toy
+            </span>
             <span>Gervigreindartenging (Model Context Protocol - MCP)</span>
           </h3>
           <p className="text-slate-500 text-sm font-medium mt-1">
@@ -323,6 +335,7 @@ export default function Settings() {
           Eyða auglýsendaaðgangi
         </Button>
       </Card>
+      {confirmDialog}
     </div>
   );
 }

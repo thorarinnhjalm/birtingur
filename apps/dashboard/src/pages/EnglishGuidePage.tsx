@@ -4,6 +4,9 @@ import EnglishHeader from '@/components/layout/EnglishHeader';
 import EnglishFooter from '@/components/layout/EnglishFooter';
 import { updateSEO } from '@/lib/seo';
 import { Clock, ArrowLeft, ArrowRight, Share2 } from 'lucide-react';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
+
+const COPY_MESSAGES = { copied: 'Link copied', failed: 'Could not copy the link' };
 
 export interface ArticleFaq {
   q: string;
@@ -745,6 +748,7 @@ export function JsonLd({ data }: { data: object }) {
 
 export default function EnglishGuidePage() {
   const { slug } = useParams<{ slug: string }>();
+  const { message: copyMessage, copy: copyLink } = useCopyFeedback(COPY_MESSAGES);
   // hasOwnProperty guard: /en/guides/constructor would otherwise resolve to
   // inherited Object.prototype members (truthy) and crash the render.
   const article =
@@ -766,11 +770,8 @@ export default function EnglishGuidePage() {
           url: window.location.href,
         })
         .catch(() => {});
-    } else if (navigator.clipboard) {
-      navigator.clipboard
-        .writeText(window.location.href)
-        .then(() => alert('Link copied to clipboard!'))
-        .catch(() => {});
+    } else {
+      void copyLink(window.location.href);
     }
   };
 
@@ -907,12 +908,17 @@ export default function EnglishGuidePage() {
           {/* Share Action */}
           <div className="flex items-center justify-between pt-8 border-t border-slate-200 mt-12">
             <button
+              type="button"
               onClick={handleShare}
               className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800 transition cursor-pointer bg-transparent border-0 p-0"
             >
               <Share2 className="w-3.5 h-3.5" />
               Share Article
             </button>
+            {/* Live region: stays in the page (empty) so the message is announced when it appears. */}
+            <span role="status" className="text-xs font-semibold text-slate-600">
+              {copyMessage}
+            </span>
           </div>
 
           {/* Related Guides */}

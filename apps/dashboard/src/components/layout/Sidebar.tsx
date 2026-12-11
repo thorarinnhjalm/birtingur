@@ -61,8 +61,11 @@ export function Sidebar({
             onClick={onClose}
             className="md:hidden p-1 bg-transparent border-none text-slate-400 hover:text-slate-600 cursor-pointer flex items-center"
             type="button"
+            aria-label="Loka valmynd"
           >
-            <span className="material-symbols-outlined text-[20px]">close</span>
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+              close
+            </span>
           </button>
         </div>
 
@@ -71,12 +74,14 @@ export function Sidebar({
             onClick={handleActionClick}
             className="mb-8 w-full bg-primary text-on-primary py-3 px-4 rounded-lg font-medium flex items-center justify-center gap-2 shadow-sm hover:opacity-90 transition-all active:scale-[0.98] cursor-pointer"
           >
-            <span className="material-symbols-outlined">add</span>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              add
+            </span>
             <span>{actionButtonText}</span>
           </button>
         )}
 
-        <nav className="grow space-y-1">
+        <nav aria-label="Aðalvalmynd" className="grow space-y-1">
           {items.map((it) => (
             <NavLink
               key={it.to}
@@ -92,7 +97,9 @@ export function Sidebar({
               }
             >
               {typeof it.icon === 'string' ? (
-                <span className="material-symbols-outlined">{it.icon}</span>
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  {it.icon}
+                </span>
               ) : (
                 <span className="shrink-0">{it.icon}</span>
               )}
@@ -119,14 +126,18 @@ export function Sidebar({
               )
             }
           >
-            <span className="material-symbols-outlined">settings</span>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              settings
+            </span>
             <span className="text-label-md">Stillingar</span>
           </NavLink>
           <button
             onClick={onHelpClick}
             className="flex items-center gap-3 px-4 py-3 rounded-lg transition-colors text-on-secondary-fixed-variant hover:bg-secondary-container/50 w-full text-left cursor-pointer"
           >
-            <span className="material-symbols-outlined">help</span>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              help
+            </span>
             <span className="text-label-md">Aðstoð</span>
           </button>
         </div>

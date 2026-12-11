@@ -71,7 +71,9 @@ export function OpsHealthCard({ data }: { data?: OpsDiagnosticsData | null }) {
     return (
       <Card className="p-6">
         <h3 className="text-base font-bold text-slate-900 mb-2 flex items-center gap-2">
-          <span className="material-symbols-outlined text-primary text-lg">monitor_heart</span>
+          <span className="material-symbols-outlined text-primary text-lg" aria-hidden="true">
+            monitor_heart
+          </span>
           Heilsa pípulagnarinnar
         </h3>
         <p className="text-xs text-slate-400 font-medium">Hleð stöðu...</p>
@@ -94,7 +96,9 @@ export function OpsHealthCard({ data }: { data?: OpsDiagnosticsData | null }) {
     <Card className="p-6 space-y-5">
       <div>
         <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-          <span className="material-symbols-outlined text-primary text-lg">monitor_heart</span>
+          <span className="material-symbols-outlined text-primary text-lg" aria-hidden="true">
+            monitor_heart
+          </span>
           Heilsa pípulagnarinnar
         </h3>
         <p className="text-[11px] font-medium text-slate-400 mt-1">

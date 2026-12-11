@@ -152,11 +152,15 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
             className="md:hidden p-1 bg-transparent border-none text-slate-500 hover:text-slate-700 cursor-pointer flex items-center"
             aria-label="Opna valmynd"
           >
-            <span className="material-symbols-outlined text-[24px]">menu</span>
+            <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
+              menu
+            </span>
           </button>
         )}
         <div className="flex items-center gap-4 bg-surface-container rounded-full px-4 py-2 w-36 sm:w-72 lg:w-96">
-          <span className="material-symbols-outlined text-outline">search</span>
+          <span className="material-symbols-outlined text-outline" aria-hidden="true">
+            search
+          </span>
           <input
             type="text"
             className="bg-transparent border-none outline-none focus:outline-none focus:ring-0 text-body-md w-full placeholder:text-on-secondary-container"
@@ -215,9 +219,16 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
           <button
             onClick={() => setIsDropdownOpen(!isDropdownOpen)}
             className="p-2 rounded-full hover:bg-secondary-container transition-all relative cursor-pointer flex items-center justify-center"
-            aria-label="Tilkynningar"
+            aria-label={
+              unreadCount > 0
+                ? `Tilkynningar, ${unreadCount} ${unreadCount % 10 === 1 && unreadCount % 100 !== 11 ? 'ólesin' : 'ólesnar'}`
+                : 'Tilkynningar'
+            }
+            aria-expanded={isDropdownOpen}
           >
-            <span className="material-symbols-outlined text-secondary">notifications</span>
+            <span className="material-symbols-outlined text-secondary" aria-hidden="true">
+              notifications
+            </span>
             {unreadCount > 0 && (
               <span className="absolute top-2 right-2 w-2.5 h-2.5 bg-error rounded-full ring-2 ring-white animate-pulse"></span>
             )}
