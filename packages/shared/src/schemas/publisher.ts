@@ -45,6 +45,31 @@ export type ContentPolicy = z.infer<typeof ContentPolicySchema>;
 export const PublisherStatusSchema = z.enum(['active', 'suspended']);
 export type PublisherStatus = z.infer<typeof PublisherStatusSchema>;
 
+/**
+ * Proof that the account controls the domain it registered. ABSENT means the
+ * publisher predates domain verification (2026-12) and is treated as verified,
+ * so nothing changed for sites that were already serving. `pending` means no
+ * campaign is cached for the publisher's slots (see api `lib/push-cache.ts`),
+ * so an unproven domain earns nothing.
+ */
+export const DomainVerificationSchema = z.object({
+  status: z.enum(['pending', 'verified']),
+  /** Random value the owner places on the site. Not a secret: it only proves anything when found ON the domain. */
+  token: z.string().min(16),
+  /** ISO timestamp. */
+  verifiedAt: z.string().optional(),
+  method: z.enum(['meta', 'file', 'embed']).optional(),
+});
+export type DomainVerification = z.infer<typeof DomainVerificationSchema>;
+
+export function isDomainVerified(publisher: {
+  domainVerification?: DomainVerification | undefined;
+}): boolean {
+  return (
+    publisher.domainVerification === undefined || publisher.domainVerification.status === 'verified'
+  );
+}
+
 export const PublisherSchema = z.object({
   id: z.string().min(1),
   ownerEmail: z.string().email(),
@@ -58,6 +83,7 @@ export const PublisherSchema = z.object({
   estimatedSlotsCount: z.number().int().nonnegative().optional(),
   vatNumber: z.string().optional(),
   categories: z.array(z.enum(AD_CATEGORY_SLUGS as [string, ...string[]])).min(1),
+  domainVerification: DomainVerificationSchema.optional(),
 });
 export type Publisher = z.infer<typeof PublisherSchema>;
 

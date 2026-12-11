@@ -15,7 +15,13 @@ import { getRedis, isRedisConfigured } from './redis.js';
  *    cap to bound Storage churn; 20/day matches `gen-copy`'s generous limit
  *    since retrying a bad upload should feel cheap.
  */
-export type RateLimitBucket = 'gen-copy' | 'gen-render' | 'gen-logo' | 'analyze-domain' | 'ai-tips';
+export type RateLimitBucket =
+  | 'gen-copy'
+  | 'gen-render'
+  | 'gen-logo'
+  | 'analyze-domain'
+  | 'ai-tips'
+  | 'verify-domain';
 
 // `analyze-domain` (keyed by caller uid — the onboarding flows call it
 // before any publisher/advertiser profile exists) and `ai-tips` (keyed by
@@ -28,6 +34,7 @@ const BUCKET_LIMITS: Record<RateLimitBucket, number> = {
   'gen-logo': 20,
   'analyze-domain': 20,
   'ai-tips': 20,
+  'verify-domain': 30,
 };
 
 /**
