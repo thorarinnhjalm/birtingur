@@ -244,7 +244,7 @@ export async function listAllSlots(): Promise<Slot[]> {
 }
 
 /**
- * ADMIN-only status change (`POST /v1/admin/slots/:id/status`). Pausing here
+ * ADMIN-only status change (`POST /v1/admin/entities/slots/:id/status`). Pausing here
  * marks the slot `adminPaused`, which `updateSlot` (the owner's path) refuses
  * to undo; activating here is the only way to clear it.
  */

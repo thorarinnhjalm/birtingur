@@ -96,8 +96,9 @@ describe('admin pause on a slot', () => {
   it('the owner cannot set the marker either, on a slot nobody paused', async () => {
     const slot = await makeSlot();
 
-    await patch(slot.id, { adminPaused: true });
+    const res = await patch(slot.id, { adminPaused: true });
 
+    expect(res.status).toBe(200);
     const raw = await db.collection(COLLECTIONS.slots).doc(slot.id).get();
     expect(raw.data()?.adminPaused).toBeUndefined();
   });
@@ -148,6 +149,29 @@ describe('admin pause on a slot', () => {
     // …and from then on the owner controls the status again.
     expect((await patch(slot.id, { status: 'paused' })).status).toBe(200);
     expect((await patch(slot.id, { status: 'active' })).status).toBe(200);
+  });
+
+  it('the admin route itself sets the marker, and a non-admin cannot call it', async () => {
+    const slot = await makeSlot();
+    const adminPath = `/v1/admin/entities/slots/${slot.id}/status`;
+    const body = JSON.stringify({ status: 'paused' });
+
+    // The owner is not an admin: the route must refuse and change nothing.
+    expect((await app.request(adminPath, { method: 'POST', headers, body })).status).toBe(403);
+    expect((await getSlot(slot.id))?.status).toBe('active');
+
+    vi.mocked(auth.verifyIdToken).mockResolvedValue({
+      uid: 'u-admin',
+      email: 'stjori@example.is',
+      email_verified: true,
+      admin: true,
+    } as never);
+    expect((await app.request(adminPath, { method: 'POST', headers, body })).status).toBe(200);
+    expect((await getSlot(slot.id))?.adminPaused).toBe(true);
+
+    vi.mocked(auth.verifyIdToken).mockResolvedValue(owner as never);
+    expect((await patch(slot.id, { status: 'active' })).status).toBe(403);
+    expect((await getSlot(slot.id))?.status).toBe('paused');
   });
 
   it('the delivery diagnosis tells the owner to contact Birtingur, not to call update_slot', async () => {
