@@ -4,64 +4,76 @@ import PublicHeader from '@/components/layout/PublicHeader';
 import PublicFooter from '@/components/layout/PublicFooter';
 import { updateSEO } from '@/lib/seo';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { Eyebrow, BigFigure } from '@/components/ui/editorial';
-import { AD_CATEGORIES, FLAT_CPM_ISK, formatNumberIs } from '@ada/shared';
+import {
+  AD_CATEGORIES,
+  FLAT_CPM_ISK,
+  MIN_PAYOUT_ISK,
+  formatNumberIs,
+  grossIskForImpressions,
+  publisherNetIsk,
+} from '@ada/shared';
 
 type TabType = 'home' | 'advertisers' | 'publishers' | 'faq' | 'terms';
+type CalcRole = 'advertiser' | 'publisher';
 
-// Icelandic dot-grouped integer — same local-fmtNum convention as
-// CampaignCreate.tsx/TopUp.tsx/CampaignList.tsx.
 function fmtNum(n: number): string {
   return formatNumberIs(Math.round(n));
 }
 
-// Short display labels for the category ticker/pills, derived from the real
-// AD_CATEGORIES constant (not hand-typed) so the list and the "Virkir
-// efnisflokkar" count can never drift from what the platform actually
-// targets. The template's own ticker/pill lists were fabricated — they show
-// "Menning" and "Afþreying" as two separate categories (really one merged
-// "Afþreying & menning") and omit "Dýr & gæludýr" entirely — so they're
-// replaced here rather than copied verbatim.
-const CATEGORY_LABELS = AD_CATEGORIES.map((c) => c.label.split(' & ')[0]);
-
-const MINI_FEATURES = [
-  { title: 'Fast verð', desc: 'Sama CPM verð alltaf. Engin uppboð og engir faldir kostnaðir.' },
+const PRINCIPLES = [
   {
-    title: 'Engin binding',
-    desc: 'Kveiktu og slökktu á herferðum hvenær sem er, án samninga.',
+    title: 'Fast verð í öllum efnisflokkum',
+    desc: `${fmtNum(FLAT_CPM_ISK)} kr. fyrir hverjar 1.000 sýnilegar birtingar. Engin uppboð, ekkert flækjustig og sama verð óháð flokki.`,
   },
   {
-    title: 'Íslensk þjónusta',
-    desc: 'Fólk á Íslandi svarar — á íslensku og með skilningi á markaðnum.',
+    title: 'Flokkakaup í stað stakra vefja',
+    desc: 'Auglýsendur velja efnisflokk og fjárhagsáætlun. Kerfið dreifir birtingum yfir íslenska vefi í þeim flokki.',
+  },
+  {
+    title: 'Sýnileikatengdar birtingar',
+    desc: 'Birting telst aðeins þegar auglýsingin hefur verið sýnileg lesanda samkvæmt IAB-viðmiðum. Tölfræði uppfærist á klukkustundar fresti.',
+  },
+  {
+    title: 'Engar kökur við birtingu',
+    desc: 'Engar þriðja-aðila kökur og birtingarþjónustan setur engar kökur yfirhöfuð. Tíðnistýring í vafrakóða krefst samþykkis.',
+  },
+  {
+    title: '80/20 tekjuskipting',
+    desc: `Útgefendur halda 80% af nettó tekjum með mánaðarlegri útborgun frá ${fmtNum(MIN_PAYOUT_ISK)} kr. lágmarki.`,
+  },
+  {
+    title: 'Fjárhagsáætlun sem heldur',
+    desc: 'Herferðir stöðvast sjálfkrafa þegar fjárhæð er náð, með 24% VSK sundurliðuðum og Teya-greiðslum.',
   },
 ];
 
-const HOW_IT_WORKS_STEPS = [
+const MCP_GUARDRAILS = [
   {
-    n: '01',
-    title: 'Veldu flokka',
-    desc: 'Veldu þá efnisflokka sem lesendur þínir dvelja í — matur, ferðalög, tækni og fleira. Við sjáum um að finna réttu miðlana.',
+    title: 'API-lykill stofnaður af eiganda',
+    desc: 'Sérhvert kall á mcp.birtingur.app krefst ak_ API-lykils sem eigandi býr til í stjórnborði. Engin sjálfvirk skráning án aðkomu manns.',
   },
   {
-    n: '02',
-    title: 'Stilltu herferð',
-    desc: 'Ákveddu fjárhæð og tímabil. Fast CPM verð, engin uppboð og engir faldir kostnaðir — þú veist alltaf hvað þú borgar.',
+    title: 'Valfrjáls kaupheimild og mánaðarþak',
+    desc: 'Kaup í gegnum API-lykil eru slökkt sjálfgefið og virða alltaf fast mánaðarlegt hámark þegar þau eru virkjuð.',
   },
   {
-    n: '03',
-    title: 'Fylgstu með',
-    desc: 'Fylgstu með birtingum og smellum — tölur uppfærast á klukkustundar fresti — og fínstilltu herferðina hvenær sem er, beint úr stjórnborðinu þínu.',
+    title: 'Samþykki eiganda yfir mörkum',
+    desc: 'Herferðir yfir sjálfvirku samþykkismörkunum bíða samþykkis eiganda í stjórnborði. Innborgun á veski og endurgreiðslur eru eingöngu í stjórnborði.',
   },
 ];
 
 export default function LandingPage() {
   const [searchParams] = useSearchParams();
   const [currentTab, setCurrentTab] = useState<TabType>('home');
+  const [calcRole, setCalcRole] = useState<CalcRole>('advertiser');
+  const [selectedCategory, setSelectedCategory] = useState<string>(
+    AD_CATEGORIES[0]?.slug ?? 'matur',
+  );
+  const [budgetIsk, setBudgetIsk] = useState<number>(50_000);
+  const [monthlyImpressions, setMonthlyImpressions] = useState<number>(50_000);
 
   const navigate = useNavigate();
 
-  // Handle URL synchronisation with search params (e.g. ?tab=faq)
   useEffect(() => {
     const tabParam = searchParams.get('tab') as TabType;
     if (tabParam === 'advertisers') {
@@ -77,10 +89,9 @@ export default function LandingPage() {
     }
   }, [searchParams, navigate]);
 
-  // Dynamic SEO Metadata setup
   useEffect(() => {
-    const titleText = `Birtingaþjónusta á netinu — fast ${fmtNum(FLAT_CPM_ISK)} kr. CPM verð | Birtingur`;
-    const descriptionText = `Sjálfvirk og kökulaus birtingaþjónusta fyrir íslenskar vefauglýsingar: fast ${fmtNum(FLAT_CPM_ISK)} kr. CPM, engin uppboð og enginn milliliður. Skráðu þig á biðlista.`;
+    const titleText = `Birtingaþjónusta á netinu, fast ${fmtNum(FLAT_CPM_ISK)} kr. CPM verð | Birtingur`;
+    const descriptionText = `Kökulaus birtingaþjónusta fyrir íslenskar vefauglýsingar: fast ${fmtNum(FLAT_CPM_ISK)} kr. CPM, 80% til útgefenda og engin uppboð. Skráðu þig á biðlista.`;
 
     updateSEO(titleText, descriptionText, '');
 
@@ -89,10 +100,6 @@ export default function LandingPage() {
     };
   }, []);
 
-  // changeTab is passed to PublicHeader/PublicFooter (which can request any
-  // tab) even though, within this page, only 'home' is ever reachable — every
-  // other tab immediately navigates to its own standalone page/route below,
-  // unmounting LandingPage before currentTab would change.
   const changeTab = (tab: TabType) => {
     if (tab === 'advertisers') {
       navigate('/auglysendur');
@@ -112,365 +119,408 @@ export default function LandingPage() {
     }
     navigate('/');
     setCurrentTab('home');
-
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const openWaitlist = () => {
+    const event = new window.CustomEvent('open-public-support', {
+      detail: {
+        subject: 'Biðlisti: Vil kaupa auglýsingar',
+        body: 'Góðan daginn. Ég hef áhuga á að auglýsa í Birtingi þegar opnað verður fyrir skráningu nýrra auglýsenda. Vinsamlegast látið mig vita.',
+      },
+    });
+    window.dispatchEvent(event);
+  };
+
+  const activeCategory =
+    AD_CATEGORIES.find((c) => c.slug === selectedCategory) ?? AD_CATEGORIES[0]!;
+
+  // Advertiser calculator (derived directly from FLAT_CPM_ISK and publisherNetIsk)
+  const estimatedImpressions = Math.floor((budgetIsk / FLAT_CPM_ISK) * 1000);
+  const advertiserToPublishers = publisherNetIsk(budgetIsk);
+  const advertiserPlatformFee = budgetIsk - advertiserToPublishers;
+
+  // Publisher calculator (single source of truth via @ada/shared)
+  const publisherGrossIsk = grossIskForImpressions(monthlyImpressions);
+  const publisherMonthlyNetIsk = publisherNetIsk(publisherGrossIsk);
+
   return (
     <div className="flex min-h-screen flex-col bg-white font-sans text-slate-900 antialiased selection:bg-primary selection:text-white">
-      {/* Informational banner — real business state (advertiser self-signup is
-          currently closed, see RoleSelect.tsx REGISTRATION_CLOSED), not part
-          of the template. Kept and restyled to the editorial idiom rather
-          than dropped, since removing it would hide a true constraint from
-          visitors trying to buy. Dispatches the same open-public-support
-          event PublicFooter already listens for. */}
-      <div className="flex flex-wrap items-center justify-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-center text-xs font-medium text-slate-600 sm:text-sm">
-        <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-primary uppercase">
-          Tilkynning
-        </span>
+      {/* Real business state banner: advertiser registration is currently waitlist-only */}
+      <div className="flex flex-wrap items-center justify-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-center text-sm text-slate-600">
         <span>
-          Eins og er erum við eingöngu að skrá ný auglýsingapláss (vefi). Skráning nýrra auglýsenda
-          opnar fljótlega –{' '}
+          Birtingur er í uppbyggingu. Við erum að skrá nýja íslenska vefi en skráning auglýsenda
+          opnar fljótlega.{' '}
           <button
-            onClick={() => {
-              const event = new window.CustomEvent('open-public-support', {
-                detail: {
-                  subject: 'Biðlisti: Vil kaupa auglýsingar',
-                  body: 'Góðan daginn. Ég hef áhuga á að auglýsa í Birtingi þegar opnað verður fyrir skráningu nýrra auglýsenda. Vinsamlegast látið mig vita.',
-                },
-              });
-              window.dispatchEvent(event);
-            }}
-            className="inline cursor-pointer border-none bg-transparent p-0 font-bold text-primary underline hover:text-primary-800"
+            id="banner-waitlist-btn"
+            type="button"
+            onClick={openWaitlist}
+            className="inline cursor-pointer border-none bg-transparent p-0 font-semibold text-primary underline hover:text-slate-900"
           >
-            smelltu hér til að skrá þig á biðlista!
+            Skrá á biðlista auglýsenda
           </button>
         </span>
       </div>
 
-      {/* HEADER */}
       <PublicHeader onTabChange={changeTab} currentTab={currentTab} />
 
       <main className="grow">
-        {/* ============ HERO ============ */}
+        {/* ============ HERO + INTERACTIVE CALCULATOR ============ */}
         <section
-          style={{ paddingTop: 'clamp(72px,10vw,132px)', paddingBottom: 'clamp(56px,8vw,96px)' }}
+          aria-labelledby="landing-hero-heading"
+          className="border-b border-slate-200 bg-white"
+          style={{
+            paddingTop: 'clamp(56px, 8vw, 96px)',
+            paddingBottom: 'clamp(56px, 8vw, 96px)',
+          }}
         >
-          <div
-            className="mx-auto"
-            style={{
-              maxWidth: 1180,
-              paddingLeft: 'clamp(24px,5vw,72px)',
-              paddingRight: 'clamp(24px,5vw,72px)',
-            }}
-          >
-            <h1
-              className="m-0 max-w-[16ch] font-extrabold text-slate-900"
-              style={{
-                fontSize: 'clamp(46px,8vw,108px)',
-                letterSpacing: '-0.035em',
-                lineHeight: 0.96,
-                textWrap: 'balance',
-              }}
-            >
-              Auglýstu eftir áhuga, ekki eftir vefjum
-            </h1>
-
-            <div
-              className="flex flex-wrap items-end justify-between gap-10"
-              style={{ marginTop: 'clamp(36px,5vw,64px)' }}
-            >
-              <div className="max-w-140">
-                <p
-                  className="m-0 font-normal text-slate-700"
-                  style={{ fontSize: 'clamp(18px,2vw,22px)', lineHeight: 1.55 }}
+          <div className="mx-auto max-w-[1120px] px-6 sm:px-10">
+            <div className="max-w-3xl">
+              <h1
+                id="landing-hero-heading"
+                className="m-0 font-extrabold text-slate-900"
+                style={{
+                  fontSize: 'clamp(40px, 6.5vw, 76px)',
+                  letterSpacing: '-0.035em',
+                  lineHeight: 0.98,
+                  textWrap: 'balance',
+                }}
+              >
+                Auglýstu eftir áhuga, ekki eftir vefjum
+              </h1>
+              <p className="mt-6 max-w-[54ch] text-base leading-relaxed text-slate-600 sm:text-lg">
+                Fast {fmtNum(FLAT_CPM_ISK)} kr. CPM í öllum efnisflokkum. Auglýsendur velja flokk og
+                fjárhagsáætlun, útgefendur halda 80% af nettó tekjum og birting setur engar kökur.
+              </p>
+              <div className="mt-8 flex flex-wrap items-center gap-3.5">
+                <Button id="hero-cta-advertiser" onClick={() => changeTab('advertisers')}>
+                  Stofna herferð
+                </Button>
+                <Button
+                  id="hero-cta-publisher"
+                  variant="secondary"
+                  onClick={() => changeTab('publishers')}
                 >
-                  Kauptu auglýsingar eftir efnisflokkum — ekki eftir stökum vefjum. Náðu til lesenda
-                  á íslenskum miðlum í kringum matinn, ferðalögin og tæknina sem þeir lesa um hvern
-                  dag.
-                </p>
-                <div className="mt-9 flex flex-wrap gap-3.5">
-                  <Button onClick={() => changeTab('advertisers')}>Stofna herferð</Button>
-                  <Button variant="secondary" onClick={() => changeTab('publishers')}>
-                    Skrá vef
-                  </Button>
-                </div>
-              </div>
-              <div className="mb-1.5 border-l-2 border-primary pl-5">
-                <BigFigure value={fmtNum(FLAT_CPM_ISK)} suffix="kr. CPM" />
-                <div className="mt-2.5 max-w-[15ch] text-sm text-slate-500">
-                  Eitt fast verð fyrir hverjar 1.000 birtingar
-                </div>
+                  Skrá vef
+                </Button>
               </div>
             </div>
 
+            {/* Interactive 550 kr. CPM & 80/20 Workbench */}
             <div
-              className="grid grid-cols-1 gap-6 border-t border-slate-200 sm:grid-cols-3 sm:gap-8"
-              style={{
-                marginTop: 'clamp(52px,7vw,92px)',
-                paddingTop: 'clamp(36px,4vw,48px)',
-              }}
+              id="landing-calculator"
+              className="mt-14 rounded-2xl border border-slate-200 bg-surface-container-low/60 p-6 sm:p-8"
             >
-              {MINI_FEATURES.map((f) => (
-                <div key={f.title}>
-                  <div className="mb-4.5 h-0.75 w-7.5 bg-primary" />
-                  <div
-                    className="font-bold text-slate-900"
-                    style={{
-                      fontSize: 'clamp(21px,2.4vw,30px)',
-                      letterSpacing: '-0.02em',
-                      lineHeight: 1.05,
-                    }}
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
+                <h2 className="m-0 text-lg font-bold tracking-tight text-slate-900">
+                  Reiknaðu birtingar og tekjuskiptingu
+                </h2>
+                <div
+                  role="group"
+                  aria-label="Veldu hlutverk í reiknivél"
+                  className="inline-grid grid-cols-2 rounded-full border border-slate-200 bg-white p-1"
+                >
+                  <button
+                    id="calc-role-advertiser"
+                    type="button"
+                    aria-pressed={calcRole === 'advertiser'}
+                    onClick={() => setCalcRole('advertiser')}
+                    className={`cursor-pointer rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
+                      calcRole === 'advertiser'
+                        ? 'bg-primary text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
                   >
-                    {f.title}
+                    Auglýsendur
+                  </button>
+                  <button
+                    id="calc-role-publisher"
+                    type="button"
+                    aria-pressed={calcRole === 'publisher'}
+                    onClick={() => setCalcRole('publisher')}
+                    className={`cursor-pointer rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
+                      calcRole === 'publisher'
+                        ? 'bg-primary text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Útgefendur
+                  </button>
+                </div>
+              </div>
+
+              {calcRole === 'advertiser' ? (
+                <div className="mt-7 grid grid-cols-1 gap-8 md:grid-cols-2 md:items-center">
+                  <div>
+                    <label
+                      htmlFor="calc-category-select"
+                      className="flex items-baseline justify-between text-sm font-medium text-slate-600"
+                    >
+                      <span>Efnisflokkur</span>
+                      <span className="font-semibold text-slate-900">{activeCategory.label}</span>
+                    </label>
+                    <select
+                      id="calc-category-select"
+                      value={selectedCategory}
+                      onChange={(e) => setSelectedCategory(e.target.value)}
+                      className="mt-2 mb-6 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                    >
+                      {AD_CATEGORIES.map((cat) => (
+                        <option key={cat.slug} value={cat.slug}>
+                          {cat.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <label
+                      htmlFor="calc-budget-slider"
+                      className="flex items-baseline justify-between text-sm font-medium text-slate-600"
+                    >
+                      <span>Fjárhagsáætlun herferðar</span>
+                      <span className="font-bold text-primary tabular-nums">
+                        {fmtNum(budgetIsk)} kr.
+                      </span>
+                    </label>
+                    <input
+                      id="calc-budget-slider"
+                      type="range"
+                      min={10_000}
+                      max={250_000}
+                      step={5_000}
+                      value={budgetIsk}
+                      onChange={(e) => setBudgetIsk(Number(e.target.value))}
+                      className="mt-3 w-full cursor-pointer accent-primary"
+                    />
+                    <div className="mt-1 flex justify-between text-xs text-slate-500 tabular-nums">
+                      <span>10.000 kr.</span>
+                      <span>250.000 kr.</span>
+                    </div>
                   </div>
-                  <p className="mt-3 max-w-[26ch] text-[15px] leading-[1.55] text-slate-500">
-                    {f.desc}
-                  </p>
+
+                  <div className="border-t border-slate-200 pt-6 md:border-t-0 md:border-l md:pt-0 md:pl-8">
+                    <div className="text-4xl font-extrabold tracking-tight text-slate-900 tabular-nums sm:text-5xl">
+                      {fmtNum(estimatedImpressions)}
+                    </div>
+                    <p className="mt-2 text-sm text-slate-600">
+                      Sýnilegar IAB-birtingar í flokknum{' '}
+                      <strong className="text-slate-900">{activeCategory.label}</strong> á föstu{' '}
+                      {fmtNum(FLAT_CPM_ISK)} kr. CPM. Tölur uppfærast á klukkustundar fresti.
+                    </p>
+
+                    <div className="mt-6">
+                      <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
+                        <div className="w-4/5 bg-primary" />
+                        <div className="w-1/5 bg-slate-400" />
+                      </div>
+                      <div className="mt-2.5 flex flex-wrap justify-between gap-2 text-xs text-slate-600 tabular-nums">
+                        <span>
+                          Til íslenskra vefa (80%):{' '}
+                          <strong className="text-slate-900">
+                            {fmtNum(advertiserToPublishers)} kr.
+                          </strong>
+                        </span>
+                        <span>
+                          Rekstur kerfis (20%):{' '}
+                          <strong className="text-slate-900">
+                            {fmtNum(advertiserPlatformFee)} kr.
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-7 grid grid-cols-1 gap-8 md:grid-cols-2 md:items-center">
+                  <div>
+                    <label
+                      htmlFor="calc-publisher-slider"
+                      className="flex items-baseline justify-between text-sm font-medium text-slate-600"
+                    >
+                      <span>Áætlaðar sýnilegar birtingar á mánuði</span>
+                      <span className="font-bold text-primary tabular-nums">
+                        {fmtNum(monthlyImpressions)}
+                      </span>
+                    </label>
+                    <input
+                      id="calc-publisher-slider"
+                      type="range"
+                      min={10_000}
+                      max={500_000}
+                      step={10_000}
+                      value={monthlyImpressions}
+                      onChange={(e) => setMonthlyImpressions(Number(e.target.value))}
+                      className="mt-3 w-full cursor-pointer accent-primary"
+                    />
+                    <div className="mt-1 flex justify-between text-xs text-slate-500 tabular-nums">
+                      <span>10.000</span>
+                      <span>500.000</span>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-slate-200 pt-6 md:border-t-0 md:border-l md:pt-0 md:pl-8">
+                    <div className="text-4xl font-extrabold tracking-tight text-slate-900 tabular-nums sm:text-5xl">
+                      {fmtNum(publisherMonthlyNetIsk)} kr.
+                    </div>
+                    <p className="mt-2 text-sm text-slate-600 tabular-nums">
+                      80% nettó hlutur af {fmtNum(publisherGrossIsk)} kr. brúttó á mánuði.{' '}
+                      {publisherMonthlyNetIsk >= MIN_PAYOUT_ISK
+                        ? `Yfir ${fmtNum(MIN_PAYOUT_ISK)} kr. mánaðarlegu útborgunarlágmarki.`
+                        : `Safnast áfram þar til ${fmtNum(MIN_PAYOUT_ISK)} kr. útborgunarlágmarki er náð.`}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* ============ CORE PRINCIPLES (1px hairline architectural grid) ============ */}
+        <section
+          aria-labelledby="principles-heading"
+          className="bg-white"
+          style={{
+            paddingTop: 'clamp(64px, 9vw, 112px)',
+            paddingBottom: 'clamp(64px, 9vw, 112px)',
+          }}
+        >
+          <div className="mx-auto max-w-[1120px] px-6 sm:px-10">
+            <h2
+              id="principles-heading"
+              className="m-0 max-w-[20ch] font-extrabold text-slate-900"
+              style={{
+                fontSize: 'clamp(28px, 3.8vw, 44px)',
+                letterSpacing: '-0.025em',
+                lineHeight: 1.06,
+              }}
+            >
+              Einfalt kerfi fyrir íslenska vefi og auglýsendur
+            </h2>
+            <p className="mt-4 max-w-[60ch] text-base leading-relaxed text-slate-600">
+              Birtingur tengir saman íslenska sérhæfða vefi og auglýsendur án þriðja-aðila rakningar
+              og án ógegnsærra uppboða.
+            </p>
+
+            <div className="mt-12 grid grid-cols-1 gap-x-12 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+              {PRINCIPLES.map((item) => (
+                <div key={item.title} className="border-t border-slate-200 pt-6">
+                  <h3 className="m-0 text-lg font-bold tracking-tight text-slate-900">
+                    {item.title}
+                  </h3>
+                  <p className="mt-2.5 text-sm leading-relaxed text-slate-600">{item.desc}</p>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        {/* ============ CATEGORY TICKER ============ */}
-        <div className="border-y border-slate-200">
-          <div
-            className="mx-auto flex flex-wrap items-center gap-x-6 gap-y-3.5 py-5"
-            style={{
-              maxWidth: 1180,
-              paddingLeft: 'clamp(24px,5vw,72px)',
-              paddingRight: 'clamp(24px,5vw,72px)',
-            }}
-          >
-            {CATEGORY_LABELS.map((label, i) => (
-              <span className="contents" key={label}>
-                <span className="text-[13px] font-semibold tracking-[0.14em] text-slate-500 uppercase">
-                  {label}
-                </span>
-                {i < CATEGORY_LABELS.length - 1 && <span className="text-slate-300">/</span>}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        {/* ============ SVONA VIRKAR ÞAÐ ============ */}
+        {/* ============ FULL-BLEED NAVY ECONOMICS BAND ============ */}
         <section
-          style={{ paddingTop: 'clamp(80px,11vw,148px)', paddingBottom: 'clamp(80px,11vw,148px)' }}
+          aria-labelledby="pricing-band-heading"
+          className="bg-primary text-white"
+          style={{
+            paddingTop: 'clamp(64px, 9vw, 108px)',
+            paddingBottom: 'clamp(64px, 9vw, 108px)',
+          }}
         >
-          <div
-            className="mx-auto"
-            style={{
-              maxWidth: 1180,
-              paddingLeft: 'clamp(24px,5vw,72px)',
-              paddingRight: 'clamp(24px,5vw,72px)',
-            }}
-          >
-            <Eyebrow className="mb-5.5 block">Svona virkar það</Eyebrow>
+          <div className="mx-auto max-w-[1120px] px-6 sm:px-10">
             <h2
-              className="m-0 max-w-[18ch] font-extrabold text-slate-900"
+              id="pricing-band-heading"
+              className="m-0 max-w-[20ch] font-extrabold text-white"
               style={{
-                fontSize: 'clamp(30px,4.2vw,52px)',
+                fontSize: 'clamp(28px, 3.8vw, 44px)',
                 letterSpacing: '-0.025em',
-                lineHeight: 1.02,
-                marginBottom: 'clamp(44px,6vw,72px)',
+                lineHeight: 1.06,
               }}
             >
-              Frá hugmynd að birtingu í þremur skrefum
+              Eitt fast verð. Gagnsæjar tölur.
             </h2>
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
-              {HOW_IT_WORKS_STEPS.map((s) => (
-                <Card key={s.n} className="h-full">
-                  <div className="flex min-h-59 flex-col gap-4.5 p-1">
-                    <span className="text-[44px] leading-none font-extrabold tracking-[-0.03em] text-primary tabular-nums">
-                      {s.n}
-                    </span>
-                    <div className="h-px bg-slate-200" />
-                    <h3 className="m-0 text-[19px] font-bold tracking-[-0.01em] text-slate-900">
-                      {s.title}
-                    </h3>
-                    <p className="m-0 text-[15px] leading-[1.6] text-slate-600">{s.desc}</p>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          </div>
-        </section>
 
-        {/* ============ STATS BAND (navy full-bleed) ============ */}
-        <section
-          className="bg-primary"
-          style={{ paddingTop: 'clamp(72px,10vw,128px)', paddingBottom: 'clamp(72px,10vw,128px)' }}
-        >
-          <div
-            className="mx-auto"
-            style={{
-              maxWidth: 1180,
-              paddingLeft: 'clamp(24px,5vw,72px)',
-              paddingRight: 'clamp(24px,5vw,72px)',
-            }}
-          >
-            <span className="mb-5.5 inline-block text-[13px] font-semibold tracking-[0.16em] text-white/80 uppercase">
-              Gagnsætt verð
-            </span>
-            <h2
-              className="m-0 max-w-[18ch] font-extrabold text-white"
-              style={{
-                fontSize: 'clamp(30px,4.2vw,52px)',
-                letterSpacing: '-0.025em',
-                lineHeight: 1.02,
-                marginBottom: 'clamp(40px,6vw,64px)',
-              }}
-            >
-              Eitt fast verð. Engin uppboð.
-            </h2>
-            <div className="grid grid-cols-2 gap-5 md:grid-cols-4">
+            <div className="mt-12 grid grid-cols-2 gap-8 border-t border-white/20 pt-10 md:grid-cols-4">
               <div>
-                <div className="text-[13px] font-semibold tracking-wider text-white/80 uppercase">
-                  Fast CPM verð
-                </div>
-                <div className="mt-2.5 text-3xl font-extrabold tracking-tight text-white tabular-nums">
-                  {fmtNum(FLAT_CPM_ISK)} kr.
+                <div className="text-sm text-white/75">Fast verð í öllum flokkum</div>
+                <div className="mt-2 text-3xl font-extrabold tracking-tight text-white tabular-nums">
+                  {fmtNum(FLAT_CPM_ISK)} kr. CPM
                 </div>
               </div>
               <div>
-                <div className="text-[13px] font-semibold tracking-wider text-white/80 uppercase">
-                  Uppsetningarkostnaður
-                </div>
-                <div className="mt-2.5 text-3xl font-extrabold tracking-tight text-white tabular-nums">
-                  0 kr.
+                <div className="text-sm text-white/75">Hlutur útgefenda</div>
+                <div className="mt-2 text-3xl font-extrabold tracking-tight text-white tabular-nums">
+                  80% nettó
                 </div>
               </div>
               <div>
-                <div className="text-[13px] font-semibold tracking-wider text-white/80 uppercase">
-                  Virkir efnisflokkar
-                </div>
-                <div className="mt-2.5 text-3xl font-extrabold tracking-tight text-white tabular-nums">
+                <div className="text-sm text-white/75">Virkir efnisflokkar</div>
+                <div className="mt-2 text-3xl font-extrabold tracking-tight text-white tabular-nums">
                   {AD_CATEGORIES.length}
                 </div>
               </div>
               <div>
-                <div className="text-[13px] font-semibold tracking-wider text-white/80 uppercase">
-                  Útgreiðslur til útgefenda
-                </div>
-                <div className="mt-2.5 text-3xl font-extrabold tracking-tight text-white tabular-nums">
-                  Mánaðarlega
+                <div className="text-sm text-white/75">Útgreiðslulágmark</div>
+                <div className="mt-2 text-3xl font-extrabold tracking-tight text-white tabular-nums">
+                  {fmtNum(MIN_PAYOUT_ISK)} kr.
                 </div>
               </div>
-            </div>
-            <div className="mt-9 flex flex-wrap gap-3">
-              {CATEGORY_LABELS.map((label) => (
-                <span
-                  key={label}
-                  className="rounded-full border border-white/20 bg-white/10 px-4.5 py-2 text-sm font-medium text-slate-200"
-                >
-                  {label}
-                </span>
-              ))}
             </div>
           </div>
         </section>
 
-        {/* ============ TRUST ============ */}
+        {/* ============ MCP & AGENT GUARDRAILS BAND ============ */}
         <section
-          style={{ paddingTop: 'clamp(80px,11vw,148px)', paddingBottom: 'clamp(80px,11vw,148px)' }}
+          aria-labelledby="mcp-heading"
+          className="bg-surface-container-low/60"
+          style={{
+            paddingTop: 'clamp(64px, 9vw, 108px)',
+            paddingBottom: 'clamp(64px, 9vw, 108px)',
+          }}
         >
-          <div
-            className="mx-auto"
-            style={{
-              maxWidth: 1180,
-              paddingLeft: 'clamp(24px,5vw,72px)',
-              paddingRight: 'clamp(24px,5vw,72px)',
-            }}
-          >
-            <Eyebrow className="mb-5.5 block">Af hverju Birtingur</Eyebrow>
-            <h2
-              className="m-0 max-w-[16ch] font-extrabold text-slate-900"
-              style={{
-                fontSize: 'clamp(30px,4.2vw,52px)',
-                letterSpacing: '-0.025em',
-                lineHeight: 1.02,
-                marginBottom: 'clamp(44px,6vw,72px)',
-              }}
-            >
-              Kostir sem skipta máli
-            </h2>
-            <div className="grid grid-cols-1 gap-x-14 gap-y-10 sm:grid-cols-2 md:grid-cols-3">
-              <div className="border-t-2 border-primary pt-6.5">
-                <h3 className="m-0 mb-3 text-xl font-bold tracking-[-0.01em] text-slate-900">
-                  Eitt fast verð — {fmtNum(FLAT_CPM_ISK)} kr. CPM
-                </h3>
-                <p className="m-0 text-[15px] leading-[1.65] text-slate-600">
-                  {fmtNum(FLAT_CPM_ISK)} kr. fyrir hverjar 1.000 birtingar. Engin uppboð, ekkert
-                  flækjustig.
+          <div className="mx-auto max-w-[1120px] px-6 sm:px-10">
+            <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-start">
+              <div className="lg:col-span-5">
+                <h2
+                  id="mcp-heading"
+                  className="m-0 font-extrabold text-slate-900"
+                  style={{
+                    fontSize: 'clamp(26px, 3.4vw, 38px)',
+                    letterSpacing: '-0.025em',
+                    lineHeight: 1.08,
+                  }}
+                >
+                  Stýrt aðgengi fyrir gervigreindar-agenta
+                </h2>
+                <p className="mt-4 text-base leading-relaxed text-slate-600">
+                  Birtingur rekur MCP-þjón á{' '}
+                  <strong className="font-semibold text-slate-900">mcp.birtingur.app</strong> með
+                  verkfærum fyrir bæði útgefendur og auglýsendur, með skýrum peningagirðingum.
                 </p>
+                <div className="mt-7 flex flex-wrap gap-3">
+                  <Button id="bottom-cta-advertiser" onClick={() => changeTab('advertisers')}>
+                    Fyrir auglýsendur
+                  </Button>
+                  <Button
+                    id="bottom-cta-publisher"
+                    variant="secondary"
+                    onClick={() => changeTab('publishers')}
+                  >
+                    Fyrir útgefendur
+                  </Button>
+                </div>
               </div>
-              <div className="border-t-2 border-primary pt-6.5">
-                <h3 className="m-0 mb-3 text-xl font-bold tracking-[-0.01em] text-slate-900">
-                  Flokkakaup í stað stakra plássa
-                </h3>
-                <p className="m-0 text-[15px] leading-[1.65] text-slate-600">
-                  Veldu efnisflokk og fjárhæð — við dreifum birtingunum á alla íslenska vefi í
-                  flokknum.
-                </p>
-              </div>
-              <div className="border-t-2 border-primary pt-6.5">
-                <h3 className="m-0 mb-3 text-xl font-bold tracking-[-0.01em] text-slate-900">
-                  Sjáðu áætlunina áður en þú borgar
-                </h3>
-                <p className="m-0 text-[15px] leading-[1.65] text-slate-600">
-                  Birtingaspá fyrir hvern flokk áður en herferðin fer í loftið.
-                </p>
-              </div>
-              <div className="border-t-2 border-primary pt-6.5">
-                <h3 className="m-0 mb-3 text-xl font-bold tracking-[-0.01em] text-slate-900">
-                  Þú ferð aldrei yfir fjárhagsáætlun
-                </h3>
-                <p className="m-0 text-[15px] leading-[1.65] text-slate-600">
-                  Herferðin stöðvast sjálfkrafa þegar fjárhæðinni er náð.
-                </p>
-              </div>
-              <div className="border-t-2 border-primary pt-6.5">
-                <h3 className="m-0 mb-3 text-xl font-bold tracking-[-0.01em] text-slate-900">
-                  Aðeins raunverulegar birtingar teljast
-                </h3>
-                <p className="m-0 text-[15px] leading-[1.65] text-slate-600">
-                  Birting telst aðeins þegar auglýsingin sést — í samræmi við IAB-viðmið.
-                </p>
-              </div>
-              <div className="border-t-2 border-primary pt-6.5">
-                <h3 className="m-0 mb-3 text-xl font-bold tracking-[-0.01em] text-slate-900">
-                  Engar vafrakökur frá þriðja aðila
-                </h3>
-                <p className="m-0 text-[15px] leading-[1.65] text-slate-600">
-                  Persónuvernd innbyggð: engin þriðju aðila rakning og tíðnistýring aðeins með
-                  samþykki notanda.
-                </p>
-              </div>
-            </div>
-            <div className="mt-10 flex flex-wrap items-baseline gap-x-6 gap-y-2.5 border-t border-slate-200 pt-6 text-sm text-slate-500">
-              <span className="font-semibold tracking-[0.01em] text-slate-900">
-                Og að sjálfsögðu
-              </span>
-              <span>Vörn gegn smellasvindli</span>
-              <span className="text-slate-300">·</span>
-              <span>24% VSK sundurliðaður</span>
-              <span className="text-slate-300">·</span>
-              <span>Teya-greiðslur</span>
-              <span className="text-slate-300">·</span>
-              <span>Íslenskt fyrirtæki með íslenskri þjónustu</span>
-            </div>
-            <div className="mt-10 flex flex-wrap items-center gap-3.5">
-              <Button onClick={() => changeTab('advertisers')}>Stofna herferð</Button>
-              <Button variant="secondary" onClick={() => changeTab('publishers')}>
-                Skrá vef
-              </Button>
+
+              <ul className="m-0 list-none border-t border-slate-200 p-0 lg:col-span-7">
+                {MCP_GUARDRAILS.map((item) => (
+                  <li key={item.title} className="border-b border-slate-200 py-5">
+                    <h3 className="m-0 text-base font-bold text-slate-900">{item.title}</h3>
+                    <p className="mt-1.5 mb-0 text-sm leading-relaxed text-slate-600">
+                      {item.desc}
+                    </p>
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
         </section>
       </main>
 
-      {/* FOOTER */}
       <PublicFooter onTabChange={changeTab} />
     </div>
   );
