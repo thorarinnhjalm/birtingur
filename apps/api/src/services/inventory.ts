@@ -4,7 +4,7 @@ import {
   campaignConverter,
   slotConverter,
 } from '@ada/shared/firestore';
-import { AD_CATEGORY_SLUGS, FLAT_CPM_ISK, IAB_STANDARD_SIZES } from '@ada/shared';
+import { AD_CATEGORY_SLUGS, FLAT_CPM_ISK, IAB_STANDARD_SIZES, isDomainVerified } from '@ada/shared';
 import { db } from '../lib/firebase.js';
 import { getRedis, isRedisConfigured } from '../lib/redis.js';
 
@@ -92,6 +92,8 @@ export async function getCategoryInventory(): Promise<CategoryInventory[]> {
 
   for (const pubDoc of pubSnap.docs) {
     const pub = pubDoc.data();
+    // An unproven domain serves no campaigns, so it is not sellable inventory.
+    if (!isDomainVerified(pub)) continue;
     let pubTotal = 0;
     for (const dk of dateKeys) {
       const statDoc = await db.doc(`${COLLECTIONS.stats}/publishers/${pub.id}/${dk}`).get();
@@ -178,6 +180,8 @@ async function computeCombinedCategoryInventory(
 
   for (const pubDoc of pubSnap.docs) {
     const pub = pubDoc.data();
+    // An unproven domain serves no campaigns, so it is not sellable inventory.
+    if (!isDomainVerified(pub)) continue;
     if (!pub.categories.some((cat: string) => wanted.has(cat))) continue;
     let pubTotal = 0;
     for (const dk of dateKeys) {
@@ -359,6 +363,8 @@ async function computeCategorySizeForecast(categories: string[]): Promise<Catego
 
   for (const pubDoc of pubSnap.docs) {
     const pub = pubDoc.data();
+    // An unproven domain serves no campaigns, so it is not sellable inventory.
+    if (!isDomainVerified(pub)) continue;
     if (!pub.categories.some((cat) => categories.includes(cat))) continue;
 
     const slotSnap = await db

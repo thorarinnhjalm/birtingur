@@ -6,7 +6,7 @@ import {
   creativeConverter,
   advertiserConverter,
 } from '@ada/shared/firestore';
-import { SENSITIVE_AD_CATEGORY_SLUGS, publisherNetIsk } from '@ada/shared';
+import { SENSITIVE_AD_CATEGORY_SLUGS, publisherNetIsk, isDomainVerified } from '@ada/shared';
 import type { Slot, Publisher, Campaign, Creative, SlotCacheEntry } from '@ada/shared';
 import { getSlotStats } from './slot-stats.js';
 
@@ -30,6 +30,7 @@ export type SlotDeliveryStatus =
   | 'scheduled'
   | 'slot_paused'
   | 'publisher_inactive'
+  | 'domain_unverified'
   | 'no_campaigns_in_categories'
   | 'no_eligible_campaigns'
   | 'no_matching_creatives'
@@ -307,6 +308,21 @@ function classify(input: {
       summary: `Útgefandinn er ekki virkur, svo öll pláss hans birta ${fallback}.`,
       reasons: [`Staða útgefanda er "${publisher.status}".`],
       nextSteps: ['Hafðu samband við Birting til að fá stöðuna leiðrétta.'],
+    };
+  }
+
+  if (!isDomainVerified(publisher)) {
+    const token = publisher.domainVerification?.token ?? '';
+    return {
+      status: 'domain_unverified',
+      summary: `Lénið ${publisher.domain} er óstaðfest, svo öll pláss þess birta ${fallback} og skila engum tekjum.`,
+      reasons: [
+        'Birtingur hefur ekki fengið staðfest að þessi aðgangur ráði yfir léninu. Auglýsingar frá auglýsendum birtast ekki fyrr en það er gert.',
+      ],
+      nextSteps: [
+        `Settu plássið inn á forsíðu ${publisher.domain}, eða bættu <meta name="birtingur-site-verification" content="${token}"> í <head> á forsíðunni, eða vistaðu skrána https://${publisher.domain}/.well-known/birtingur-verification.txt með innihaldinu ${token}.`,
+        'Smelltu svo á "Staðfesta lén" í stillingum útgefanda í stjórnborði Birtings (eða kallaðu á POST /v1/publishers/me/verify-domain).',
+      ],
     };
   }
 

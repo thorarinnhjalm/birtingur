@@ -4,10 +4,27 @@ import { z } from 'zod';
 import { PublisherSchema } from '@ada/shared/schemas';
 import type { Publisher } from '@ada/shared/types';
 import { SENSITIVE_AD_CATEGORY_SLUGS } from '@ada/shared';
+import { randomBytes } from 'node:crypto';
 import { generateId } from '../lib/id.js';
 import { AppError } from '../lib/errors.js';
 import { sendWelcomePublisherEmail } from './mail.js';
 import { createNotification } from './notifications.js';
+
+/** A fresh, unproven claim on a domain. See `services/domain-verification.ts`. */
+export function newPendingDomainVerification(): NonNullable<Publisher['domainVerification']> {
+  return { status: 'pending', token: `birtingur-${randomBytes(16).toString('hex')}` };
+}
+
+export async function refreshPublisherSlotCaches(publisherId: string): Promise<void> {
+  const slotsSnap = await db
+    .collection(COLLECTIONS.slots)
+    .where('publisherId', '==', publisherId)
+    .get();
+  const { pushSlotCache } = await import('../lib/push-cache.js');
+  for (const slotDoc of slotsSnap.docs) {
+    await pushSlotCache(slotDoc.id);
+  }
+}
 
 function assertValidBlockedCategories(contentPolicy?: { blockedCategories?: string[] }): void {
   const blocked = contentPolicy?.blockedCategories;
@@ -43,6 +60,10 @@ export async function createPublisher(input: {
     integrationPreference: input.integrationPreference ?? 'widget',
     estimatedSlotsCount: input.estimatedSlotsCount,
     categories: input.categories,
+    // Registering a domain proves nothing about who controls it, so a new
+    // publisher starts unverified and earns nothing until the site itself
+    // carries the token (push-cache gives its slots no campaigns).
+    domainVerification: newPendingDomainVerification(),
   };
 
   // Validate using Zod schema
@@ -210,8 +231,19 @@ export async function updatePublisher(
     }
   }
 
-  // Merge current and updates. `id`, `ownerEmail`, `status` and `createdAt`
-  // always come from the stored document (see UpdatePublisherInputSchema).
+  // Proof of control belongs to one domain. Moving to another (a leading
+  // `www.` aside) starts over with a new token — also for a publisher that
+  // predates verification, or an edit would be the way around it.
+  const bareOf = (d: string) => d.toLowerCase().replace(/^www\./, '');
+  const domainChanged =
+    typeof updates.domain === 'string' && bareOf(updates.domain) !== bareOf(current.domain);
+  const domainVerification = domainChanged
+    ? newPendingDomainVerification()
+    : current.domainVerification;
+
+  // Merge current and updates. `id`, `ownerEmail`, `status`, `createdAt` and
+  // `domainVerification` always come from the server, never from the caller
+  // (see UpdatePublisherInputSchema).
   const merged = {
     ...current,
     ...updates,
@@ -219,6 +251,7 @@ export async function updatePublisher(
     ownerEmail: current.ownerEmail,
     status: current.status,
     createdAt: current.createdAt,
+    ...(domainVerification ? { domainVerification } : {}),
     payoutMethod: updates.payoutMethod
       ? { ...current.payoutMethod, ...updates.payoutMethod }
       : current.payoutMethod,
@@ -231,6 +264,13 @@ export async function updatePublisher(
   const validated = PublisherSchema.parse(merged);
 
   await pubRef.set(validated);
+
+  if (domainChanged) {
+    // Stop serving campaigns on the unproven domain now, not at the next
+    // 10-minute cache refresh.
+    const { isRedisConfigured } = await import('../lib/redis.js');
+    if (isRedisConfigured()) await refreshPublisherSlotCaches(id);
+  }
 
   return validated;
 }
@@ -253,15 +293,7 @@ export async function updatePublisherStatus(
   await pubRef.set(updated);
 
   // Invalidate slot cache for all slots owned by this publisher
-  const slotsSnap = await db
-    .collection(COLLECTIONS.slots)
-    .where('publisherId', '==', publisherId)
-    .get();
-
-  const { pushSlotCache } = await import('../lib/push-cache.js');
-  for (const slotDoc of slotsSnap.docs) {
-    await pushSlotCache(slotDoc.id);
-  }
+  await refreshPublisherSlotCaches(publisherId);
 
   return updated;
 }

@@ -17,6 +17,7 @@ import {
   ctrCounterKey,
   MAX_CACHED_VARIANTS_PER_CAMPAIGN,
 } from '@ada/shared';
+import { isDomainVerified } from '@ada/shared';
 import type { SlotCacheEntry, CachedCreative, Creative, Publisher, Campaign } from '@ada/shared';
 
 const key = (slotId: string) => `slot:${slotId}`;
@@ -105,8 +106,9 @@ export async function pushSlotCache(slotId: string): Promise<void> {
 
   const publisher = publisherDoc.data()!;
 
-  // 3. If slot is paused or publisher is suspended, cache with empty activeCreatives
-  if (slot.status !== 'active' || publisher.status !== 'active') {
+  // 3. If slot is paused, publisher is suspended, or the publisher has not
+  // proven control of its domain, cache with empty activeCreatives
+  if (slot.status !== 'active' || publisher.status !== 'active' || !isDomainVerified(publisher)) {
     const entry: SlotCacheEntry = {
       slotId: slot.id,
       publisherId: slot.publisherId,

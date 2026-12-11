@@ -34,6 +34,7 @@ import { apiFetch } from '@/lib/api';
 import { ResponsiveContainer, AreaChart, Area, Tooltip as RechartsTooltip } from 'recharts';
 import { Card } from '@/components/ui/Card';
 import { TrafficChain } from '@/components/publisher/TrafficChain';
+import { DomainVerificationCard } from '@/components/publisher/DomainVerificationCard';
 import { AnalyticsChart } from '@/components/charts/AnalyticsChart';
 import { EditorialH1, NumberedSection } from '@/components/ui/editorial';
 
@@ -371,6 +372,14 @@ function PublisherHome() {
           </Button>
         </div>
       </header>
+
+      {/* ===== DOMAIN VERIFICATION =====
+          Not in the template. An unverified site serves no advertiser
+          campaigns, so this outranks every figure below it. Renders nothing
+          for verified sites. */}
+      {(publishers ?? []).map((p) => (
+        <DomainVerificationCard key={p.id} publisher={p} />
+      ))}
 
       {/* ===== PAYOUT DETAILS NUDGE =====
           Not in the template. Kept because it gates real money the publisher

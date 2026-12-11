@@ -11,6 +11,7 @@ import { Check, Copy, RefreshCw, Trash2, Key, Plus } from 'lucide-react';
 import { AD_CATEGORIES, SENSITIVE_AD_CATEGORY_SLUGS } from '@ada/shared';
 import { useContentCategories } from '@/hooks/useContentCategories';
 import { McpConnectPanel } from '@/components/McpConnectPanel';
+import { DomainVerificationCard } from '@/components/publisher/DomainVerificationCard';
 
 export default function Settings() {
   const { data: publisher, isLoading, refetch } = usePublisher();
@@ -222,6 +223,8 @@ export default function Settings() {
         </p>
       </div>
 
+      {publisher && <DomainVerificationCard publisher={publisher} />}
+
       <Card className="p-6">
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input
@@ -239,6 +242,16 @@ export default function Settings() {
             required
             disabled={saving}
           />
+          {publisher &&
+            domain
+              .trim()
+              .toLowerCase()
+              .replace(/^www\./, '') !== publisher.domain.toLowerCase().replace(/^www\./, '') && (
+              <p className="text-xs font-medium text-amber-700">
+                Ef þú breytir léninu þarf að staðfesta nýja lénið áður en auglýsingar birtast þar
+                aftur.
+              </p>
+            )}
 
           <div className="space-y-2 pt-3 border-t border-slate-100">
             <label className="block text-sm font-bold text-slate-800">

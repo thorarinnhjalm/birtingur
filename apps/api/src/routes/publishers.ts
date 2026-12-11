@@ -19,6 +19,7 @@ import {
 import { listPublisherPayouts, getUnpaidBasisIsk } from '../services/payouts.js';
 import { MIN_PAYOUT_ISK } from '@ada/shared';
 import { checkGenerationRateLimit } from '../lib/rate-limit.js';
+import { verifyPublisherDomain } from '../services/domain-verification.js';
 
 export const publishersRouter = new Hono<Env>();
 
@@ -159,6 +160,41 @@ publishersRouter.patch('/me', async (c) => {
   const updated = await updatePublisher(publisher.id, body);
 
   return c.json(updated);
+});
+
+// Checks the publisher's own site for proof of control (see
+// services/domain-verification.ts). Each call is up to two server-side
+// fetches of a caller-chosen host, so it is capped per caller per day before
+// any network I/O. `publisherId` picks one of the caller's sites; without it
+// the first one is used, like the other /me routes.
+publishersRouter.post('/me/verify-domain', async (c) => {
+  const user = c.get('user');
+  const publishers = await getPublishersByOwnerEmail(user.email);
+  if (publishers.length === 0) {
+    throw new AppError(404, 'Publisher profile not found', 'NOT_FOUND');
+  }
+
+  const body = (await c.req.json().catch(() => ({}))) as { publisherId?: unknown };
+  let target = publishers[0]!;
+  if (body && body.publisherId !== undefined) {
+    const match = publishers.find((p) => p.id === body.publisherId);
+    if (!match) {
+      throw new AppError(403, 'Publisher does not belong to caller', 'FORBIDDEN');
+    }
+    target = match;
+  }
+
+  const { allowed } = await checkGenerationRateLimit('verify-domain', user.uid);
+  if (!allowed) {
+    throw new AppError(
+      429,
+      'Hámarksfjöldi staðfestingartilrauna á dag er náður. Reyndu aftur á morgun.',
+      'RATE_LIMITED',
+    );
+  }
+
+  const result = await verifyPublisherDomain(target.id);
+  return c.json(result);
 });
 
 publishersRouter.get('/me/stats', async (c) => {

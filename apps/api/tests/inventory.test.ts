@@ -81,6 +81,32 @@ describe('Inventory Service', () => {
     expect(matur!.avgDailyImpressions).toBe(14000);
   });
 
+  it('does not count a publisher whose domain is unverified as sellable inventory', async () => {
+    mockPublishers.push(
+      { id: 'pub_food', status: 'active', categories: ['matur'] },
+      {
+        id: 'pub_unproven',
+        status: 'active',
+        categories: ['matur'],
+        domainVerification: { status: 'pending', token: 'birtingur-0123456789abcdef' },
+      },
+    );
+
+    const now = new Date();
+    for (let i = 1; i <= 7; i++) {
+      const d = new Date(now);
+      d.setDate(now.getDate() - i);
+      const dk = d.toISOString().split('T')[0]!.replace(/-/g, '');
+      mockStatsDocs[`${COLLECTIONS.stats}/publishers/pub_food/${dk}`] = { impressions: 7000 };
+      mockStatsDocs[`${COLLECTIONS.stats}/publishers/pub_unproven/${dk}`] = { impressions: 50000 };
+    }
+
+    const result = await getCategoryInventory();
+    expect(result.find((r) => r.category === 'matur')!.avgDailyImpressions).toBe(7000);
+    const combined = await getCombinedCategoryInventory(['matur']);
+    expect(combined.avgDailyImpressions).toBe(7000);
+  });
+
   it('subtracts committed impressions from gross to give availableDailyImpressions', async () => {
     // Fixture: publisher in ['matur'] with 7 daily stats docs of 11000 impressions each
     //   → gross avgDailyImpressions = 11000.

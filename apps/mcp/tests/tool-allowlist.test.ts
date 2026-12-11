@@ -44,6 +44,9 @@ const ALLOWED_TOOLS = [
   'set_content_policy',
   'get_changelog',
   'check_slot_delivery',
+  // asks the API to re-check the publisher's own site; writes only the
+  // verification result, never money
+  'verify_domain',
   // advertiser: reads, plus create_campaign which SPENDS existing wallet
   // funds behind purchase.enabled + monthly cap + auto-approve limit — it
   // never adds funds

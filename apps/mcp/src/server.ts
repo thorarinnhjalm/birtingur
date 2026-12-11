@@ -91,7 +91,7 @@ Skref 3: Sæktu React component eða innfellingarkóða
 - Fyrir venjulegt HTML: Kallaðu á 'get_snippet_code' til að fá hefðbundna innfellingarskriftu.
 
 Skref 4: Staðfestu að auglýsingar skili sér
-Kallaðu á 'check_slot_delivery' fyrir plássið. Það segir hvort raunverulegar auglýsingar séu að birtast og, ef ekki, hver ástæðan er. ATH: húsauglýsing Birtings í plássinu þýðir yfirleitt að engin herferð sé í þínum flokki akkúrat núna, ekki að samþættingin sé biluð.
+Kallaðu á 'check_slot_delivery' fyrir plássið. Það segir hvort raunverulegar auglýsingar séu að birtast og, ef ekki, hver ástæðan er. ATH: húsauglýsing Birtings í plássinu þýðir yfirleitt að engin herferð sé í þínum flokki akkúrat núna, ekki að samþættingin sé biluð. Ef staðan er 'domain_unverified' þarf fyrst að staðfesta lénið: settu plássið á forsíðuna (eða meta-merkið eða skrána sem svarið lýsir) og kallaðu á 'verify_domain'.
 
 Skref 5: Fylgstu með árangri og tekjum
 Notaðu 'get_stats' reglulega til að sjá heildarfjölda birtinga, smella og uppsafnaðar tekjur fyrir þinn vef.`,
