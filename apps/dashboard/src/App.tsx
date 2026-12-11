@@ -40,7 +40,9 @@ function Protected({ children }: { children: React.ReactNode }) {
   if (loading) {
     return <PageFallback />;
   }
-  if (!user) {
+  // The API rejects tokens with an unverified email, so the app behind this
+  // gate would only show errors. /sign-in holds the user on the verify step.
+  if (!user || (user.email && !user.emailVerified)) {
     return <Navigate to="/sign-in" replace />;
   }
   return <>{children}</>;
@@ -51,7 +53,7 @@ function AdminProtected({ children }: { children: React.ReactNode }) {
   if (loading) {
     return <PageFallback />;
   }
-  if (!user) {
+  if (!user || (user.email && !user.emailVerified)) {
     return <Navigate to="/sign-in" replace />;
   }
   if (!admin) {
