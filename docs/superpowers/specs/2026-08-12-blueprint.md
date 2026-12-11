@@ -445,6 +445,7 @@ their own approvals. Admin is granted in exactly one place.
 | Changing the domain resets verification; an unproven claim does not block another account from the domain                           | `apps/api/tests/domain-verification.test.ts`                                                                                                                              |
 | An unverified domain is not counted as sellable inventory                                                                           | `apps/api/tests/inventory.test.ts`                                                                                                                                        |
 | A slot an admin paused stays paused until an admin reopens it; the owner cannot set or clear the marker                             | `apps/api/tests/slot-admin-pause.test.ts`                                                                                                                                 |
+| A guarded server-side fetch dials only an address the guard itself resolved (no second, unchecked DNS lookup)                       | `apps/api/tests/ssrf-pinned-connect.test.ts`                                                                                                                              |
 
 **Bridge.** Both items done 2026-08-12 (gap items 3 and 8), plus a pin for the
 unverified-email rejection, which was implemented but untested.

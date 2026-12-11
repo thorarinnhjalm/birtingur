@@ -69,6 +69,9 @@ importers:
       hono:
         specifier: ^4.4.0
         version: 4.12.23
+      undici:
+        specifier: ^7.30.5
+        version: 7.30.5
       zod:
         specifier: ^3.23.0
         version: 3.25.76
@@ -4633,6 +4636,10 @@ packages:
   undici@6.19.7:
     resolution: {integrity: sha512-HR3W/bMGPSr90i8AAp2C4DM3wChFdJPLrWYpIS++LxS8K+W535qftjt+4MyjNYHeWabMj1nvtmLIi7l++iq91A==}
     engines: {node: '>=18.17'}
+
+  undici@7.30.5:
+    resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
+    engines: {node: '>=20.18.1'}
 
   universalify@0.1.2:
     resolution: {integrity: sha512-rBJeI5CXAlmy1pV+617WB9J63U6XcazHHF2f2dbJix4XzpUF0RS3Zbj0FGIOCAva5P/d/GBOYaACQ1w+0azUkg==}
@@ -9559,6 +9566,8 @@ snapshots:
       '@fastify/busboy': 2.1.1
 
   undici@6.19.7: {}
+
+  undici@7.30.5: {}
 
   universalify@0.1.2: {}
 
