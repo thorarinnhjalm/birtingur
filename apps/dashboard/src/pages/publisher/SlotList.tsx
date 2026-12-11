@@ -34,10 +34,18 @@ function siteStatusMeta(status: Publisher['status']): {
 // mocked 'active' | 'review' | 'pending'. 'paused' keeps the pre-redesign
 // page's own "Óvirkt" wording (neutral) rather than borrowing the template's
 // "Í bið" (pending/awaiting review), which describes a different real state.
-function slotStatusMeta(status: Slot['status']): {
+function slotStatusMeta(
+  status: Slot['status'],
+  adminPaused?: boolean,
+): {
   variant: 'success' | 'neutral';
   label: string;
 } {
+  // A slot Birtingur paused cannot be reopened by its owner, so it must not
+  // read as the owner's own "Óvirkt".
+  if (status !== 'active' && adminPaused) {
+    return { variant: 'neutral', label: 'Stöðvað af Birtingi' };
+  }
   return status === 'active'
     ? { variant: 'success', label: 'Virkt' }
     : { variant: 'neutral', label: 'Óvirkt' };
@@ -205,7 +213,7 @@ export default function SlotList() {
                 ) : (
                   <div className="flex flex-col gap-2.5">
                     {siteSlots.map((s) => {
-                      const slotStatus = slotStatusMeta(s.status);
+                      const slotStatus = slotStatusMeta(s.status, s.adminPaused);
                       const sizeLabel = s.sizes.map((sz) => `${sz.width}×${sz.height}`).join(', ');
                       return (
                         <div

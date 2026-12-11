@@ -293,6 +293,17 @@ function classify(input: {
       ? 'húsauglýsing Birtings'
       : 'gagnsætt pláss (ekkert sýnilegt)';
 
+  if (slot.status !== 'active' && slot.adminPaused === true) {
+    return {
+      status: 'slot_paused',
+      summary: `Birtingur stöðvaði plássið og það birtir því ${fallback}.`,
+      reasons: ['Staða plássins er "paused" og það var stjórnandi Birtings sem stöðvaði það.'],
+      nextSteps: [
+        'Hafðu samband við Birting til að fá plássið opnað aftur. Eigandi getur ekki opnað það sjálfur með update_slot.',
+      ],
+    };
+  }
+
   if (slot.status !== 'active') {
     return {
       status: 'slot_paused',
