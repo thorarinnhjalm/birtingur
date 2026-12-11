@@ -15,12 +15,19 @@ import { getRedis, isRedisConfigured } from './redis.js';
  *    cap to bound Storage churn; 20/day matches `gen-copy`'s generous limit
  *    since retrying a bad upload should feel cheap.
  */
-export type RateLimitBucket = 'gen-copy' | 'gen-render' | 'gen-logo';
+export type RateLimitBucket = 'gen-copy' | 'gen-render' | 'gen-logo' | 'analyze-domain' | 'ai-tips';
 
+// `analyze-domain` (keyed by caller email — the onboarding flows call it
+// before any publisher/advertiser profile exists) and `ai-tips` (keyed by
+// advertiser id) were added in the 2026-12 security review: both reach Gemini
+// and until then had no cap at all, so any signed-in account could run up the
+// bill in a loop.
 const BUCKET_LIMITS: Record<RateLimitBucket, number> = {
   'gen-copy': 20,
   'gen-render': 10,
   'gen-logo': 20,
+  'analyze-domain': 20,
+  'ai-tips': 20,
 };
 
 /**
@@ -45,7 +52,7 @@ const BUCKET_LIMITS: Record<RateLimitBucket, number> = {
  */
 export async function checkGenerationRateLimit(
   bucket: RateLimitBucket,
-  advertiserId: string,
+  subjectId: string,
 ): Promise<{ allowed: boolean; remaining: number }> {
   const limit = BUCKET_LIMITS[bucket];
 
@@ -54,7 +61,7 @@ export async function checkGenerationRateLimit(
   }
 
   const day = new Date().toISOString().slice(0, 10).replace(/-/g, ''); // YYYYMMDD (UTC)
-  const key = `ratelimit:${bucket}:${advertiserId}:${day}`;
+  const key = `ratelimit:${bucket}:${subjectId}:${day}`;
 
   try {
     const redis = getRedis();
@@ -70,4 +77,84 @@ export async function checkGenerationRateLimit(
     console.error(`checkGenerationRateLimit(${bucket}) error (failing closed):`, err);
     return { allowed: false, remaining: 0 };
   }
+}
+
+// In-memory fallback for the hourly limiter below. Per-instance only, so it
+// is a weak bound on serverless — it exists so a Redis outage degrades to
+// "some limiting" instead of none.
+const memoryRateMap = new Map<string, { count: number; expiresAt: number }>();
+const HOUR_SECONDS = 60 * 60;
+
+/** Test hook: the fallback map is module state and would leak across cases. */
+export function __resetHourlyRateLimitMemory(): void {
+  memoryRateMap.clear();
+}
+
+/**
+ * Hourly limiter for PUBLIC (unauthenticated) endpoints, keyed by a caller
+ * dimension such as `ip:1.2.3.4`. Returns true when the caller is over
+ * `limit` for the current window. Redis-backed when configured, with an
+ * in-memory fallback on a Redis error or when Redis is absent.
+ *
+ * Extracted from routes/waitlist.ts (which keeps its `ratelimit:waitlist:*`
+ * keys via `namespace`) so the public support form can share it.
+ */
+export async function isHourlyRateLimited(
+  namespace: string,
+  key: string,
+  limit: number,
+): Promise<boolean> {
+  const windowMs = HOUR_SECONDS * 1000;
+  const fullKey = `ratelimit:${namespace}:${key}`;
+
+  if (isRedisConfigured()) {
+    try {
+      const redis = getRedis();
+      const count = await redis.incr(fullKey);
+      // Self-healing TTL: INCR+EXPIRE aren't atomic here (two HTTP calls on
+      // Upstash), so a failed EXPIRE after a successful INCR would leave a
+      // counter that never expires and 429s this key forever. Re-arm a
+      // missing TTL only on the deny path so the happy path stays at one
+      // round-trip.
+      if (count === 1) {
+        await redis.expire(fullKey, HOUR_SECONDS);
+      } else if (count > limit && (await redis.ttl(fullKey)) < 0) {
+        await redis.expire(fullKey, HOUR_SECONDS);
+      }
+      return count > limit;
+    } catch {
+      // Fallback to in-memory on Redis error
+    }
+  }
+
+  const now = Date.now();
+  // Bounded fallback map: evict expired entries first, then — if an
+  // attacker rotating fresh keys keeps it over the cap — drop oldest
+  // insertion-order entries so the map (and the sweep cost) stays bounded.
+  if (memoryRateMap.size > 10_000) {
+    for (const [k, v] of memoryRateMap) {
+      if (v.expiresAt < now) memoryRateMap.delete(k);
+    }
+    for (const k of memoryRateMap.keys()) {
+      if (memoryRateMap.size <= 10_000) break;
+      memoryRateMap.delete(k);
+    }
+  }
+  const entry = memoryRateMap.get(fullKey);
+  if (!entry || entry.expiresAt < now) {
+    memoryRateMap.set(fullKey, { count: 1, expiresAt: now + windowMs });
+    return false;
+  }
+
+  entry.count += 1;
+  return entry.count > limit;
+}
+
+/**
+ * Best-effort client IP. On Vercel `x-forwarded-for` is set by the platform
+ * (client-supplied values are overwritten), and the first entry is the client.
+ */
+export function clientIp(header: (name: string) => string | undefined): string {
+  const forwarded = header('x-forwarded-for')?.split(',')[0]?.trim();
+  return forwarded || header('cf-connecting-ip') || 'unknown-ip';
 }

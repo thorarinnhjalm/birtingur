@@ -18,6 +18,7 @@ import {
 } from '../services/widget-keys.js';
 import { listPublisherPayouts, getUnpaidBasisIsk } from '../services/payouts.js';
 import { MIN_PAYOUT_ISK } from '@ada/shared';
+import { checkGenerationRateLimit } from '../lib/rate-limit.js';
 
 export const publishersRouter = new Hono<Env>();
 
@@ -105,11 +106,24 @@ publishersRouter.post('/', async (c) => {
 });
 
 publishersRouter.post('/analyze-domain', async (c) => {
+  const user = c.get('user');
   const body = await c.req.json();
   const domain = body.domain;
 
-  if (!domain) {
+  if (!domain || typeof domain !== 'string') {
     throw new AppError(400, 'Domain is required', 'BAD_REQUEST');
+  }
+
+  // Reachable by any signed-in account (both onboarding flows call it before
+  // a profile exists), and every call is a server-side fetch plus a Gemini
+  // call — so it is capped per caller per day, checked before any network I/O.
+  const { allowed } = await checkGenerationRateLimit('analyze-domain', user.email);
+  if (!allowed) {
+    throw new AppError(
+      429,
+      'Hámarksfjöldi lénagreininga á dag er náður. Reyndu aftur á morgun.',
+      'RATE_LIMITED',
+    );
   }
 
   const result = await scrapeAndClassifyDomain(domain);

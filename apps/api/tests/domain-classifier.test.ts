@@ -32,12 +32,7 @@ describe('Domain Classifier Service', () => {
       </html>
     `;
 
-    vi.mocked(fetch).mockResolvedValue({
-      ok: true,
-      text: async () => mockHtml,
-    } as any);
-
-    const result = await scrapeAndClassifyDomain('fotbolti.net');
+    const result = await scrapeAndClassifyDomain('fotbolti.net', async () => mockHtml);
 
     expect(result.title).toContain('Fótbolti.net');
     expect(result.description).toContain('Nýjustu fréttir og úrslit');
@@ -56,12 +51,7 @@ describe('Domain Classifier Service', () => {
       </html>
     `;
 
-    vi.mocked(fetch).mockResolvedValue({
-      ok: true,
-      text: async () => mockHtml,
-    } as any);
-
-    const result = await scrapeAndClassifyDomain('mysterious-site.is');
+    const result = await scrapeAndClassifyDomain('mysterious-site.is', async () => mockHtml);
     expect(result.categories).toContain('afthreying_menning');
     expect(result.category).toBe('afthreying_menning');
     expect(result.confidence).toBeLessThanOrEqual(0.5);
