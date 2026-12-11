@@ -69,7 +69,12 @@ interface StartTag {
   attrs: Map<string, string>;
 }
 
-/** Elements whose content is text, not markup, until their end tag. */
+/**
+ * Elements whose content is text, not markup, until their end tag. `template`
+ * is deliberately NOT here: browsers parse its content as ordinary markup, so
+ * skipping to the first literal `</template` would jump out of an attribute
+ * value or script string inside it and resume in the middle of visitor text.
+ */
 const RAW_TEXT_ELEMENTS = new Set([
   'script',
   'style',
@@ -80,7 +85,6 @@ const RAW_TEXT_ELEMENTS = new Set([
   'noembed',
   'noframes',
   'noscript',
-  'template',
   'plaintext',
 ]);
 
@@ -125,7 +129,8 @@ function startTags(html: string): StartTag[] {
     if (lt === -1) break;
 
     if (html.startsWith('<!--', lt)) {
-      const end = html.indexOf('-->', lt + 4);
+      // From lt + 2: `<!-->` and `<!--->` are complete, empty comments.
+      const end = html.indexOf('-->', lt + 2);
       if (end === -1) break;
       i = end + 3;
       continue;

@@ -726,4 +726,28 @@ describe('markup matchers', () => {
       ]),
     ).toBe(true);
   });
+
+  it('parses <template> content as markup, like a browser', () => {
+    for (const html of [
+      '<body><template><a title="</template><div data-adplatform-slot=slot_abc>"></a></template>',
+      '<body><template><script>var s={"q":"</template><div data-adplatform-slot=slot_abc>"}</script></template>',
+    ]) {
+      expect(htmlHasSlotEmbed(html, ['slot_abc']), html).toBe(false);
+    }
+  });
+
+  it('treats <!--> as a complete comment', () => {
+    expect(
+      htmlHasVerificationMeta(
+        `<head><!--><meta name="birtingur-site-verification" content="${token}"></head><body>`,
+        token,
+      ),
+    ).toBe(true);
+    expect(
+      htmlHasVerificationMeta(
+        `<head><!-- <meta name="birtingur-site-verification" content="${token}"> --></head>`,
+        token,
+      ),
+    ).toBe(false);
+  });
 });
