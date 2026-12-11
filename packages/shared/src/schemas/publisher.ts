@@ -151,5 +151,9 @@ export const SlotSchema = z.object({
   placement: PlacementSchema,
   status: SlotStatusSchema,
   fallbackType: z.enum(['house_ad', 'transparent']).default('house_ad'),
+  // Set when an ADMIN paused the slot. `status` alone could not tell an
+  // owner's own pause from a moderation pause, so the owner could simply set
+  // the slot back to `active`. Only the admin status route sets or clears it.
+  adminPaused: z.boolean().optional(),
 });
 export type Slot = z.infer<typeof SlotSchema>;

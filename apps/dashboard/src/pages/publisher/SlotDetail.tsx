@@ -109,7 +109,11 @@ export default function SlotDetail() {
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold text-slate-900">{slot.name}</h1>
             <Badge variant={slot.status === 'active' ? 'success' : 'neutral'}>
-              {slot.status === 'active' ? 'Virkt' : 'Stöðvað'}
+              {slot.status === 'active'
+                ? 'Virkt'
+                : slot.adminPaused
+                  ? 'Stöðvað af Birtingi'
+                  : 'Stöðvað'}
             </Badge>
           </div>
           <p className="text-xs text-slate-400 font-semibold mt-1">Auðkenni plássins: {slot.id}</p>

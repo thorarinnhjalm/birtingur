@@ -30,7 +30,9 @@ const Input = z.object({
     status: z
       .enum(['active', 'paused'])
       .optional()
-      .describe('Ný staða plássins (active eða paused)'),
+      .describe(
+        'Ný staða plássins (active eða paused). Pláss sem Birtingur stöðvaði er ekki hægt að setja í active héðan; þá svarar þjónninn 403 SLOT_ADMIN_PAUSED.',
+      ),
   }),
 });
 

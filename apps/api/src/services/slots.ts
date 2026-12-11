@@ -131,52 +131,68 @@ export async function listSlotsForPublisher(publisherId: string): Promise<Slot[]
   return snapshot.docs.map((doc) => doc.data());
 }
 
+export const SLOT_ADMIN_PAUSED_MESSAGE =
+  'Birtingur stöðvaði þetta pláss. Hafðu samband við Birting til að fá það opnað aftur.';
+
 export async function updateSlot(
   id: string,
   updates: Partial<Omit<Slot, 'id' | 'publisherId'>>,
 ): Promise<Slot> {
   const slotRef = db.collection(COLLECTIONS.slots).doc(id).withConverter(slotConverter);
 
-  const doc = await slotRef.get();
-  if (!doc.exists) {
-    throw new AppError(404, `Slot with ID ${id} not found`, 'NOT_FOUND');
-  }
-
   if (updates.sizes !== undefined) {
     assertIabSizes(updates.sizes);
   }
 
-  const current = doc.data()!;
+  // Read-merge-write in one transaction: an admin pause that lands between
+  // this read and this write must not be overwritten by a stale copy.
+  const validated = await db.runTransaction(async (tx) => {
+    const doc = await tx.get(slotRef);
+    if (!doc.exists) {
+      throw new AppError(404, `Slot with ID ${id} not found`, 'NOT_FOUND');
+    }
+    const current = doc.data()!;
 
-  // Only these fields are the owner's to change. The route passes the raw
-  // request body, and spreading it used to let a caller rewrite `id` or
-  // `publisherId` (re-parenting a slot onto another publisher's account and
-  // categories). Everything else is taken from the stored document.
-  const allowed: Partial<Pick<Slot, 'name' | 'sizes' | 'placement' | 'status' | 'fallbackType'>> =
-    {};
-  if (updates.name !== undefined) allowed.name = updates.name;
-  if (updates.sizes !== undefined) allowed.sizes = updates.sizes;
-  if (updates.placement !== undefined) allowed.placement = updates.placement;
-  if (updates.status !== undefined) allowed.status = updates.status;
-  if (updates.fallbackType !== undefined) allowed.fallbackType = updates.fallbackType;
+    // Only these fields are the owner's to change. The route passes the raw
+    // request body, and spreading it used to let a caller rewrite `id` or
+    // `publisherId` (re-parenting a slot onto another publisher's account and
+    // categories). Everything else is taken from the stored document —
+    // including `adminPaused`, which only the admin status route controls.
+    const allowed: Partial<Pick<Slot, 'name' | 'sizes' | 'placement' | 'status' | 'fallbackType'>> =
+      {};
+    if (updates.name !== undefined) allowed.name = updates.name;
+    if (updates.sizes !== undefined) allowed.sizes = updates.sizes;
+    if (updates.placement !== undefined) allowed.placement = updates.placement;
+    if (updates.status !== undefined) allowed.status = updates.status;
+    if (updates.fallbackType !== undefined) allowed.fallbackType = updates.fallbackType;
 
-  // A patch can never change pricing: any write pins the slot to the flat
-  // CPM, which also migrates a legacy slot-priced doc the first time its
-  // owner edits anything.
-  const updatedPricing = FLAT_PRICING;
+    // A slot an admin paused stays paused until an admin reopens it. The
+    // owner may still edit its other fields. Anything but an explicit
+    // `paused` is refused, so a malformed status cannot slip through either.
+    if (
+      current.adminPaused === true &&
+      allowed.status !== undefined &&
+      allowed.status !== 'paused'
+    ) {
+      throw new AppError(403, SLOT_ADMIN_PAUSED_MESSAGE, 'SLOT_ADMIN_PAUSED');
+    }
 
-  const merged = {
-    ...current,
-    ...allowed,
-    pricing: updatedPricing,
-    placement: allowed.placement
-      ? { ...current.placement, ...allowed.placement }
-      : current.placement,
-  };
+    // A patch can never change pricing: any write pins the slot to the flat
+    // CPM, which also migrates a legacy slot-priced doc the first time its
+    // owner edits anything.
+    const merged = {
+      ...current,
+      ...allowed,
+      pricing: FLAT_PRICING,
+      placement: allowed.placement
+        ? { ...current.placement, ...allowed.placement }
+        : current.placement,
+    };
 
-  const validated = SlotSchema.parse(merged);
-
-  await slotRef.set(validated);
+    const parsed = SlotSchema.parse(merged);
+    tx.set(slotRef, parsed);
+    return parsed;
+  });
 
   if (isRedisConfigured()) {
     await pushSlotCache(id);
@@ -227,16 +243,26 @@ export async function listAllSlots(): Promise<Slot[]> {
   return snapshot.docs.map((doc) => doc.data());
 }
 
+/**
+ * ADMIN-only status change (`POST /v1/admin/entities/slots/:id/status`). Pausing here
+ * marks the slot `adminPaused`, which `updateSlot` (the owner's path) refuses
+ * to undo; activating here is the only way to clear it.
+ */
 export async function updateSlotStatus(slotId: string, status: 'active' | 'paused'): Promise<Slot> {
   const slotRef = db.collection(COLLECTIONS.slots).doc(slotId).withConverter(slotConverter);
-  const doc = await slotRef.get();
-  if (!doc.exists) {
-    throw new AppError(404, `Slot with ID ${slotId} not found`, 'NOT_FOUND');
-  }
 
-  const current = doc.data()!;
-  const updated = SlotSchema.parse({ ...current, status });
-  await slotRef.set(updated);
+  const updated = await db.runTransaction(async (tx) => {
+    const doc = await tx.get(slotRef);
+    if (!doc.exists) {
+      throw new AppError(404, `Slot with ID ${slotId} not found`, 'NOT_FOUND');
+    }
+    const { adminPaused: _previous, ...rest } = doc.data()!;
+    const parsed = SlotSchema.parse(
+      status === 'paused' ? { ...rest, status, adminPaused: true } : { ...rest, status },
+    );
+    tx.set(slotRef, parsed);
+    return parsed;
+  });
 
   if (isRedisConfigured()) {
     await pushSlotCache(slotId);
