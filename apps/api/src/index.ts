@@ -15,6 +15,7 @@ import { categoriesRouter } from './routes/categories.js';
 import { supportRouter } from './routes/support.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { waitlistRoute } from './routes/waitlist.js';
+import { meRouter } from './routes/me.js';
 
 export const app = new Hono();
 
@@ -26,7 +27,12 @@ app.use(
     allowHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
     exposeHeaders: ['Content-Length'],
     maxAge: 600,
-    credentials: true,
+    // No `credentials: true`. The API authenticates with a Bearer header only
+    // and sets no cookies, so nothing needs credentialed cross-origin
+    // requests — and "reflect any origin" plus "allow credentials" is the one
+    // CORS combination that would hand a cookie-authenticated response to any
+    // site, the day someone adds a cookie. The origin stays reflected because
+    // the embeddable widgets call `/v1/widgets/*` from publishers' own sites.
   }),
 );
 app.onError(handleError);
@@ -53,5 +59,6 @@ app.route('/v1/categories', categoriesRouter);
 app.route('/v1/support', supportRouter);
 app.route('/v1/notifications', notificationsRouter);
 app.route('/v1/waitlist', waitlistRoute);
+app.route('/v1/me', meRouter);
 
 export default app;

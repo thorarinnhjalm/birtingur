@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { onAuthStateChanged, signOut as fbSignOut, type User } from 'firebase/auth';
 import { auth } from './firebase';
+import { apiFetch } from './api';
 
 interface AuthState {
   user: User | null;
@@ -22,22 +23,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (u) {
         try {
           const tokenResult = await u.getIdTokenResult(true); // force refresh to get latest claims
-          const email = u.email || '';
 
-          const adminEmails = (import.meta.env.VITE_ADMIN_EMAILS || '')
-            .split(',')
-            .map((e: string) => e.trim().toLowerCase())
-            .filter(Boolean);
-
-          // Mirrors apps/api/src/lib/auth.ts. This flag only decides whether the
-          // admin UI is offered — the API is the real gate — but it must not be
-          // more generous than the server, or it renders screens that then 403.
-          //
-          // The domain-suffix grant and a hardcoded `admin@a.is` were both
-          // removed on 2026-08-09 alongside the server-side rule; the domain it
-          // named (`adplatform.is`) was never registered, so it was a backdoor
-          // waiting for anyone who bought it. Keep this in step with the server.
-          const isAdmin = !!tokenResult.claims.admin || adminEmails.includes(email.toLowerCase());
+          // The server decides who is an admin (apps/api/src/lib/auth.ts). This
+          // flag only decides whether the admin UI is offered — the API is the
+          // real gate — so the dashboard asks the API rather than keeping its
+          // own copy of the list. Until 2026-12 the list was baked into the
+          // bundle as VITE_ADMIN_EMAILS, which published the admin addresses
+          // to every visitor and could drift from the server's ADMIN_EMAILS.
+          // A failed lookup (offline, unverified email) means "not admin".
+          let isAdmin = !!tokenResult.claims.admin;
+          if (!isAdmin) {
+            try {
+              const me = await apiFetch<{ admin?: boolean }>('/v1/me');
+              isAdmin = me.admin === true;
+            } catch {
+              isAdmin = false;
+            }
+          }
 
           setAdmin(isAdmin);
         } catch {
