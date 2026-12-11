@@ -157,7 +157,7 @@ publishersRouter.patch('/me', async (c) => {
     throw new AppError(404, 'Publisher profile not found', 'NOT_FOUND');
   }
 
-  const body = await c.req.json();
+  const body = (await c.req.json().catch(() => null)) ?? {};
   const updated = await updatePublisher(publisher.id, body);
 
   return c.json(updated);
@@ -165,9 +165,8 @@ publishersRouter.patch('/me', async (c) => {
 
 // Checks the publisher's own site for proof of control (see
 // services/domain-verification.ts). Each call is up to two server-side
-// fetches of the registered host, so it is capped per publisher per day
-// before any network I/O (per publisher, not per caller: an account can mint
-// API keys, and each key would otherwise get its own allowance). `publisherId` picks one of the caller's sites; without it
+// fetches of the registered host, so it is capped per day before any network
+// I/O, per site and per account (see the two buckets below). `publisherId` picks one of the caller's sites; without it
 // the first one is used, like the other /me routes.
 publishersRouter.post('/me/verify-domain', async (c) => {
   const user = c.get('user');
@@ -189,7 +188,12 @@ publishersRouter.post('/me/verify-domain', async (c) => {
   // Nothing to fetch for a site that is already verified: answer without
   // spending allowance.
   if (isDomainVerified(target)) {
-    return c.json(await verifyPublisherDomain(target.id));
+    return c.json({
+      verified: true,
+      unreachable: false,
+      publisher: target,
+      ...(target.domainVerification?.method ? { method: target.domainVerification.method } : {}),
+    });
   }
 
   // Two buckets. Per site, so no credential of the account gets a fresh

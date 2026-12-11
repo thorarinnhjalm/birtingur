@@ -91,13 +91,20 @@ export default function Settings() {
           SENSITIVE_AD_CATEGORY_SLUGS.includes(s),
         ),
       );
-      fetchWidgetKey();
-      fetchApiKeys();
     }
     // Fresh server data re-seeds the form, except over unsaved edits:
     // verifying the domain from the card above refetches the profile, and
     // that must not throw away what is typed here.
   }, [publisher]);
+
+  // Keys belong to the site, not to the form: fetched once per site rather
+  // than on every profile refetch.
+  useEffect(() => {
+    if (publisher) {
+      fetchWidgetKey();
+      fetchApiKeys();
+    }
+  }, [publisher?.id]);
 
   const handleGenerateKey = async () => {
     setGeneratingKey(true);
@@ -205,18 +212,21 @@ export default function Settings() {
         };
       }
 
+      // Cleared before the request, not after: anything typed while the save
+      // is in flight marks the form dirty again and survives the refetch.
+      formDirty.current = false;
       await apiFetch(`/v1/publishers/me`, {
         method: 'PATCH',
         body: JSON.stringify(updateData),
       });
       setSaved(true);
-      formDirty.current = false;
       refetch();
       // The dashboard home lists sites from this query, including whether
       // each still needs its domain verified.
       queryClient.invalidateQueries({ queryKey: ['publishers', 'all'] });
       setTimeout(() => setSaved(false), 3000);
     } catch (err: any) {
+      formDirty.current = true;
       setError(err.message || 'Ekki tókst að vista stillingar.');
     } finally {
       setSaving(false);

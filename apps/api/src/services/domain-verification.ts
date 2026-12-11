@@ -111,7 +111,12 @@ const isAsciiLetter = (ch: string | undefined) =>
  */
 function startTags(html: string): StartTag[] {
   const tags: StartTag[] = [];
-  const lower = html.toLowerCase();
+  // ASCII-only fold, so `lower` has exactly the indices of `html`.
+  // String.prototype.toLowerCase does not: 'İ' (U+0130) becomes TWO code
+  // units, and every one earlier in the page would shift names and end-tag
+  // positions by one — enough to read `<script>` as something else and walk
+  // into its content.
+  const lower = html.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
   const n = html.length;
   let i = 0;
 
@@ -199,7 +204,15 @@ function startTags(html: string): StartTag[] {
 
     // `<title/>` is how SVG writes an empty title; it has no content to skip.
     if (RAW_TEXT_ELEMENTS.has(name) && !(selfClosing && name === 'title')) {
-      const end = lower.indexOf(`</${name}`, i);
+      // The end tag is `</name` followed by whitespace, `/` or `>` — not a
+      // longer name such as `</scripty>`, which is still script content.
+      const closer = `</${name}`;
+      let end = lower.indexOf(closer, i);
+      while (end !== -1) {
+        const after = html[end + closer.length];
+        if (after === undefined || isHtmlSpace(after) || after === '/' || after === '>') break;
+        end = lower.indexOf(closer, end + closer.length);
+      }
       if (end === -1) break;
       i = end;
     }
@@ -215,7 +228,7 @@ export function htmlHasVerificationMeta(html: string, token: string): boolean {
     if (
       tag.name === 'meta' &&
       tag.attrs.get('name')?.toLowerCase() === VERIFICATION_META_NAME &&
-      tag.attrs.get('content') === token
+      tag.attrs.get('content')?.trim() === token
     ) {
       return true;
     }

@@ -693,4 +693,37 @@ describe('markup matchers', () => {
     // The regex version needed minutes for the first of these alone.
     expect(Date.now() - started).toBeLessThan(2000);
   });
+
+  it('is not thrown off by characters whose lower-case form is longer', () => {
+    // 'İ'.toLowerCase() is two code units. Folding the whole page with it
+    // shifted every later index: `<script>` stopped being recognised and its
+    // content was read as markup (first page), and real proof after an 'İ'
+    // was missed (second page).
+    const hostile =
+      '<!doctype html><html><head><title>Spjall</title></head><body><li>Nýjast frá: İ</li>' +
+      '<script>window.__STATE__={"latest":"' +
+      'İ'.repeat(23) +
+      'data-adplatform-slot <a xxxxxxxxxxxxxxxxxxxx=slot_abc>"};</script></body></html>';
+    expect(htmlHasSlotEmbed(hostile, ['slot_abc'])).toBe(false);
+
+    const honest =
+      `<html><head><title>İstanbul matarblogg</title><meta name="birtingur-site-verification" content="${token}"></head>` +
+      '<body><p>İ</p><div data-adplatform-slot="slot_abc"></div></body></html>';
+    expect(htmlHasVerificationMeta(honest, token)).toBe(true);
+    expect(htmlHasSlotEmbed(honest, ['slot_abc'])).toBe(true);
+  });
+
+  it('ends script content only at a real end tag', () => {
+    expect(
+      htmlHasSlotEmbed(
+        '<body><script>var q="</scripty><div data-adplatform-slot=slot_abc>";</script></body>',
+        ['slot_abc'],
+      ),
+    ).toBe(false);
+    expect(
+      htmlHasSlotEmbed('<script>var a=1;</SCRIPT ><div data-adplatform-slot="slot_abc"></div>', [
+        'slot_abc',
+      ]),
+    ).toBe(true);
+  });
 });
