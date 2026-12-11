@@ -496,7 +496,13 @@ describe('logo compositing', () => {
         logoPng: TINY_PNG_B64,
       });
       const chipBox = extractChipRect(svg);
-      const layout = computeBannerLayout({ width: w, height: h, copy: COPY, hasLogo: true });
+      const layout = computeBannerLayout({
+        width: w,
+        height: h,
+        copy: COPY,
+        hasLogo: true,
+        logoAspectRatio: 1,
+      });
       const headlineBox = layout.boxes.headline!;
       expect(boxesOverlap(chipBox, headlineBox)).toBe(false);
 
@@ -506,6 +512,102 @@ describe('logo compositing', () => {
       if (w === 728 && h === 90) {
         expect(chipBox.x).toBeLessThan(w / 2);
       }
+
+      // On strip-tier banners the logo chip is vertically centered to align
+      // with the single-row headline and CTA pill.
+      expect(Math.abs(chipBox.y + chipBox.h / 2 - h / 2)).toBeLessThanOrEqual(1);
     });
   }
+
+  /** Minimal PNG header with arbitrary IHDR width/height for aspect-ratio tests. */
+  function fakePngHeader(width: number, height: number): Buffer {
+    const buf = Buffer.alloc(24);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf, 0);
+    buf.writeUInt32BE(13, 8);
+    buf.write('IHDR', 12, 'ascii');
+    buf.writeUInt32BE(width, 16);
+    buf.writeUInt32BE(height, 20);
+    return buf;
+  }
+
+  /** Minimal JPEG header with a preceding APP0 segment and SOF2 dimensions. */
+  function fakeJpegHeader(width: number, height: number): Buffer {
+    const app0 = Buffer.from([0xff, 0xe0, 0x00, 0x06, 0x4a, 0x46, 0x49, 0x46]); // APP0 len=6
+    const sof2 = Buffer.alloc(9);
+    sof2[0] = 0xff;
+    sof2[1] = 0xc2; // SOF2 (progressive)
+    sof2.writeUInt16BE(11, 2);
+    sof2[4] = 8; // precision
+    sof2.writeUInt16BE(height, 5);
+    sof2.writeUInt16BE(width, 7);
+    return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, sof2]);
+  }
+
+  it('fits a square 1:1 logo into a square chip instead of a 2.5x wide pill', () => {
+    const svg = renderBannerSvg({
+      width: 728,
+      height: 90,
+      copy: COPY,
+      templateId: 'bold',
+      logoPng: TINY_PNG_B64, // 1x1 PNG
+    });
+    const chipBox = extractChipRect(svg);
+    expect(chipBox.w).toBe(chipBox.h);
+    expect(svg).toContain('clip-path="url(#logo-img-clip)"');
+  });
+
+  it('adapts chip width to wide, portrait, JPEG (after APP0), and malformed logos safely', () => {
+    const widePngSvg = renderBannerSvg({
+      width: 728,
+      height: 90,
+      copy: COPY,
+      templateId: 'bold',
+      logoPng: fakePngHeader(400, 100), // 4:1 -> capped at 2.5:1
+    });
+    const wideChip = extractChipRect(widePngSvg);
+    expect(wideChip.w).toBeGreaterThan(wideChip.h * 2);
+    expect(wideChip.w).toBeLessThanOrEqual(Math.ceil(wideChip.h * 2.5));
+
+    const portraitSvg = renderBannerSvg({
+      width: 728,
+      height: 90,
+      copy: COPY,
+      templateId: 'bold',
+      logoPng: fakePngHeader(100, 400), // 0.25:1 -> clamped to 0.75:1
+    });
+    const portraitChip = extractChipRect(portraitSvg);
+    expect(portraitChip.w).toBeLessThan(portraitChip.h);
+    expect(portraitChip.w).toBeGreaterThanOrEqual(Math.floor(portraitChip.h * 0.75));
+
+    const jpegSvg = renderBannerSvg({
+      width: 728,
+      height: 90,
+      copy: COPY,
+      templateId: 'bold',
+      logoPng: fakeJpegHeader(200, 100), // 2:1 after APP0
+      logoMime: 'image/jpeg',
+    });
+    const jpegChip = extractChipRect(jpegSvg);
+    expect(jpegChip.w).toBeGreaterThan(jpegChip.h * 1.6);
+    expect(jpegChip.w).toBeLessThan(wideChip.w);
+
+    const malformedSvg = renderBannerSvg({
+      width: 728,
+      height: 90,
+      copy: COPY,
+      templateId: 'bold',
+      logoPng: Buffer.from('not-a-valid-image'),
+    });
+    expect(extractChipRect(malformedSvg).w).toBe(wideChip.w);
+
+    const nanLayout = computeBannerLayout({
+      width: 728,
+      height: 90,
+      copy: COPY,
+      hasLogo: true,
+      logoAspectRatio: Number.NaN,
+    });
+    expect(Number.isFinite(nanLayout.boxes.headline!.x)).toBe(true);
+    expect(nanLayout.boxes.headline!.x).toBeGreaterThan(wideChip.x + wideChip.w);
+  });
 });
