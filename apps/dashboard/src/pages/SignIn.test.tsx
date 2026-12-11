@@ -126,13 +126,13 @@ describe('SignIn: unverified address', () => {
     fb.contextUser = user;
     renderPage();
 
-    await press('Ég er búin(n) að staðfesta');
+    await press('Ég hef staðfest netfangið');
     expect(screen.getByRole('alert').textContent).toContain('ekki staðfest enn');
     expect(user.getIdToken).not.toHaveBeenCalled();
     expect(screen.queryByText('hlutverkasíða')).toBeNull();
 
     user.emailVerified = true;
-    await press('Ég er búin(n) að staðfesta');
+    await press('Ég hef staðfest netfangið');
     // The API reads the token, and the cached one still says "unverified".
     expect(user.getIdToken).toHaveBeenCalledWith(true);
     expect(screen.getByText('hlutverkasíða')).toBeTruthy();
@@ -182,7 +182,7 @@ describe('SignIn: creating an account', () => {
     expect(screen.getByRole('alert').textContent).toContain('að minnsta kosti 8');
   });
 
-  it('does not confirm that an address already has an account', async () => {
+  it('points a taken address to sign-in or reset without a bare "already registered"', async () => {
     fb.createUserWithEmailAndPassword.mockRejectedValue({ code: 'auth/email-already-in-use' });
     renderPage();
     await press('Stofna aðgang');
@@ -193,6 +193,46 @@ describe('SignIn: creating an account', () => {
     expect(text).toContain('Ekki tókst að stofna aðgang');
     expect(text).not.toMatch(/er þegar (til|skráð)/);
     expect(fb.sendEmailVerification).not.toHaveBeenCalled();
+  });
+});
+
+describe('SignIn: errors that are not about the account', () => {
+  it('does not blame the password or hint at an existing account when the network is down', async () => {
+    fb.signInWithEmailAndPassword.mockRejectedValue({ code: 'auth/network-request-failed' });
+    fb.createUserWithEmailAndPassword.mockRejectedValue({ code: 'auth/network-request-failed' });
+    renderPage();
+    type('Netfang', 'a@example.is');
+    type('Lykilorð', 'nógu-langt-lykilorð');
+    await press('Skrá inn');
+    expect(screen.getByRole('alert').textContent).toContain('Ekki náðist samband');
+    await press('Stofna aðgang');
+    type('Netfang', 'a@example.is');
+    type('Lykilorð', 'nógu-langt-lykilorð');
+    await press('Stofna aðgang');
+    expect(screen.getByRole('alert').textContent).toContain('Ekki náðist samband');
+  });
+
+  it('does not guess at an existing account when sign-up is switched off', async () => {
+    fb.createUserWithEmailAndPassword.mockRejectedValue({ code: 'auth/operation-not-allowed' });
+    renderPage();
+    await press('Stofna aðgang');
+    type('Netfang', 'a@example.is');
+    type('Lykilorð', 'nógu-langt-lykilorð');
+    await press('Stofna aðgang');
+    expect(screen.getByRole('alert').textContent).not.toContain('átt þegar aðgang');
+  });
+
+  it('keeps the user on the verify step with a working resend when the first mail fails', async () => {
+    fb.createUserWithEmailAndPassword.mockResolvedValue({ user: { email: 'ny@example.is' } });
+    fb.sendEmailVerification.mockRejectedValueOnce({ code: 'auth/network-request-failed' });
+    renderPage();
+    await press('Stofna aðgang');
+    type('Netfang', 'ny@example.is');
+    type('Lykilorð', 'nógu-langt-lykilorð');
+    await press('Stofna aðgang');
+    expect(screen.getByRole('heading', { name: 'Staðfestu netfangið' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('pósturinn fór ekki af stað');
+    expect(screen.getByRole('button', { name: 'Senda aftur' })).toBeTruthy();
   });
 });
 

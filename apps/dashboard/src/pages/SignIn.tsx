@@ -27,6 +27,30 @@ const HEADINGS: Record<Mode, string> = {
   verify: 'Staðfestu netfangið',
 };
 
+function signUpErrorMessage(code: string): string {
+  switch (code) {
+    case 'auth/weak-password':
+    case 'auth/password-does-not-meet-requirements':
+      return 'Lykilorðið er of veikt. Veldu lengra lykilorð.';
+    case 'auth/invalid-email':
+      return 'Netfangið er ekki gilt.';
+    case 'auth/too-many-requests':
+      return 'Of margar tilraunir. Bíddu í nokkrar mínútur.';
+    case 'auth/network-request-failed':
+      return NETWORK_ERROR;
+    case 'auth/email-already-in-use':
+      return 'Ekki tókst að stofna aðgang. Ef þú átt þegar aðgang skaltu skrá þig inn eða endurstilla lykilorðið.';
+    case 'auth/account-exists-with-different-credential':
+      return 'Þetta netfang er þegar með aðgang. Endurstilltu lykilorðið til að komast inn.';
+    default:
+      // Includes sign-up being switched off in Firebase: say nothing about
+      // existing accounts, which would be a guess.
+      return 'Ekki tókst að stofna aðgang núna. Reyndu aftur eftir smástund.';
+  }
+}
+
+const NETWORK_ERROR = 'Ekki náðist samband. Athugaðu nettenginguna og reyndu aftur.';
+
 function errorCode(e: unknown): string {
   return typeof e === 'object' && e !== null && 'code' in e ? String((e as any).code) : '';
 }
@@ -43,8 +67,9 @@ function errorCode(e: unknown): string {
 // still decided at /role (advertiser self-signup stays closed there, see
 // RoleSelect.tsx's REGISTRATION_CLOSED), exactly as for a new Google user.
 //
-// Messages never reveal whether an address has an account: sign-in, sign-up
-// and reset all answer the same way for known and unknown addresses.
+// Sign-in and reset answer the same way for known and unknown addresses.
+// Sign-up cannot: Firebase's own endpoint says when an address is taken, so
+// the page only avoids stating it more plainly than that.
 export default function SignIn() {
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
@@ -94,7 +119,9 @@ export default function SignIn() {
     } catch (e: unknown) {
       const code = errorCode(e);
       // Closing the popup is a choice, not an error worth a red box.
-      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+      if (code === 'auth/account-exists-with-different-credential') {
+        setError(signUpErrorMessage(code));
+      } else if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
         setError('Innskráning með Google mistókst. Reyndu aftur.');
       }
     } finally {
@@ -115,10 +142,13 @@ export default function SignIn() {
       }
       handleSuccessRedirect();
     } catch (e: unknown) {
+      const code = errorCode(e);
       setError(
-        errorCode(e) === 'auth/too-many-requests'
+        code === 'auth/too-many-requests'
           ? 'Of margar tilraunir. Bíddu í nokkrar mínútur eða endurstilltu lykilorðið.'
-          : 'Innskráning mistókst. Athugaðu netfang og lykilorð.',
+          : code === 'auth/network-request-failed'
+            ? NETWORK_ERROR
+            : 'Innskráning mistókst. Athugaðu netfang og lykilorð.',
       );
     } finally {
       setLoading(false);
@@ -129,7 +159,7 @@ export default function SignIn() {
     e.preventDefault();
     setError(null);
     if (password.length < MIN_PASSWORD_LENGTH) {
-      setError(`Lykilorðið þarf að vera að minnsta kosti ${MIN_PASSWORD_LENGTH} stafir.`);
+      setError(`Lykilorðið þarf að vera að minnsta kosti ${MIN_PASSWORD_LENGTH} stafir að lengd.`);
       return;
     }
     setLoading(true);
@@ -143,16 +173,7 @@ export default function SignIn() {
         setError('Aðgangurinn var stofnaður en pósturinn fór ekki af stað. Reyndu „Senda aftur“.');
       }
     } catch (e: unknown) {
-      const code = errorCode(e);
-      setError(
-        code === 'auth/weak-password'
-          ? 'Lykilorðið er of veikt. Veldu lengra lykilorð.'
-          : code === 'auth/invalid-email'
-            ? 'Netfangið er ekki gilt.'
-            : code === 'auth/too-many-requests'
-              ? 'Of margar tilraunir. Bíddu í nokkrar mínútur.'
-              : 'Ekki tókst að stofna aðgang. Ef þú átt þegar aðgang skaltu skrá þig inn eða endurstilla lykilorðið.',
-      );
+      setError(signUpErrorMessage(errorCode(e)));
     } finally {
       setLoading(false);
     }
@@ -225,7 +246,12 @@ export default function SignIn() {
   }
 
   async function handleUseAnotherAccount() {
-    await signOut(auth).catch(() => {});
+    try {
+      await signOut(auth);
+    } catch {
+      setError('Ekki tókst að skrá út. Reyndu aftur.');
+      return;
+    }
     setEmail('');
     go('signin');
   }
@@ -268,7 +294,6 @@ export default function SignIn() {
         <button
           type="button"
           onClick={() => setShowPassword((v) => !v)}
-          aria-pressed={showPassword}
           className="shrink-0 cursor-pointer border-none bg-transparent p-0 text-[13px] font-semibold text-primary hover:underline"
         >
           {showPassword ? 'Fela lykilorð' : 'Sýna lykilorð'}
@@ -422,8 +447,9 @@ export default function SignIn() {
           {mode === 'verify' && (
             <div className="flex flex-col gap-4">
               <p className="m-0 text-sm leading-relaxed text-slate-600">
-                Við sendum póst á <strong className="text-slate-900">{email}</strong>. Smelltu á
-                hlekkinn í honum og komdu svo aftur hingað. Athugaðu líka ruslpóstinn.
+                Netfangið <strong className="text-slate-900">{email}</strong> er óstaðfest. Smelltu
+                á hlekkinn í póstinum frá okkur og komdu svo aftur hingað. Finnirðu engan póst
+                skaltu athuga ruslpóstinn eða velja „Senda aftur“.
               </p>
               {messages}
               <Button
@@ -432,12 +458,12 @@ export default function SignIn() {
                 loading={loading}
                 onClick={handleCheckVerified}
               >
-                Ég er búin(n) að staðfesta
+                Ég hef staðfest netfangið
               </Button>
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <button
                   type="button"
-                  className={linkButton}
+                  className={`${linkButton} disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline`}
                   onClick={handleResendVerification}
                   disabled={loading}
                 >

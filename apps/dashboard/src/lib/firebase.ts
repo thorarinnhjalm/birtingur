@@ -14,6 +14,8 @@ const firebaseConfig = {
 // Prevent duplicate initialization during fast-refresh
 export const firebaseApp = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 export const auth = getAuth(firebaseApp);
+// Verification and password-reset mails are sent by Firebase in this language.
+auth.languageCode = 'is';
 
 // Opt-in Auth-emulator wiring for the e2e suite (playwright.config.ts sets
 // the flag on its dev server): without it the sign-in flow always talks to

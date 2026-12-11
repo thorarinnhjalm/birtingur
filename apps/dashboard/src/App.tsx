@@ -35,7 +35,7 @@ function PageFallback() {
   );
 }
 
-function Protected({ children }: { children: React.ReactNode }) {
+export function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   if (loading) {
     return <PageFallback />;

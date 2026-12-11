@@ -87,17 +87,18 @@ describe('Storage rules — creatives', () => {
     await assertSucceeds(uploadBytes(ref(user.storage(), 'creatives/adv_a/fresh.png'), PNG, meta));
   });
 
-  // Sign-in supports email/password as well as Google (pages/SignIn.tsx), and
-  // existing password accounts are not necessarily verified, so the rules
-  // deliberately do not gate on email_verified. Pinned as a test so the gate is
-  // not added back without weighing that.
-  it('an advertiser with an unverified email can still upload', async () => {
+  // Anyone can create a password account from the sign-in page. Until the
+  // address is verified the API rejects the account and the dashboard holds it
+  // on the verify step, so the only thing an unverified account could still do
+  // was upload public images here. (Until 2026-12 this test pinned the
+  // opposite, from before self-service sign-up existed.)
+  it('an account with an unverified email cannot upload', async () => {
     const user = testEnv.authenticatedContext('uid-new', {
       email: 'new@example.is',
       email_verified: false,
     });
 
-    await assertSucceeds(uploadBytes(ref(user.storage(), 'creatives/adv_a/x.png'), PNG, meta));
+    await assertFails(uploadBytes(ref(user.storage(), 'creatives/adv_a/x.png'), PNG, meta));
   });
 
   it('writes outside the creatives prefix are denied', async () => {
