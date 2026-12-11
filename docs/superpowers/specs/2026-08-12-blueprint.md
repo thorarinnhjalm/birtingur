@@ -438,6 +438,8 @@ their own approvals. Admin is granted in exactly one place.
 | Admin comes from `ADMIN_EMAILS` only — no domain-suffix grant, ever                                                                 | `auth.test.ts` "admin resolution": a listed address is admin (case-insensitively), a same-domain unlisted address is NOT, an unset list grants nobody, an `ak_` key never |
 | There is no bypass token                                                                                                            | `auth.test.ts` "no bypass token": scans `lib/auth.ts` for literal token comparisons (only the `ak_` prefix dispatch is allowed) and for the removed backdoor's markers    |
 | An email-bearing token with an unverified address is rejected before any grant                                                      | `auth.test.ts` (401, "Email address must be verified")                                                                                                                    |
+| An unverified password account is held on the verify step and gets through the route gate only after the address is verified        | `apps/dashboard/src/pages/SignIn.gate.test.tsx` (real `Protected` + real sign-in page), `SignIn.test.tsx`                                                                 |
+| An unverified account cannot upload to Storage                                                                                      | `firebase/tests/storage-rules.test.ts`                                                                                                                                    |
 
 **Bridge.** Both items done 2026-08-12 (gap items 3 and 8), plus a pin for the
 unverified-email rejection, which was implemented but untested.

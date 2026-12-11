@@ -36,13 +36,16 @@ service firebase.storage {
       // replace. (Checked explicitly rather than relying on the create/update
       // split, which does not distinguish an overwrite here.)
       //
-      // Deliberately NOT gated on email_verified: sign-in supports both Google
-      // (always verified) and email/password (pages/SignIn.tsx), and existing
-      // password accounts are not necessarily verified — requiring it would
-      // silently stop real advertisers from uploading.
+      // Gated on email_verified since 2026-12: anyone can now create a
+      // password account from the sign-in page, and without this an unverified
+      // throwaway account could park public images on this bucket. No real
+      // advertiser loses anything: the API has always rejected unverified
+      // tokens, and the dashboard holds an unverified user on the verify step
+      // (pages/SignIn.tsx), so they never reach an upload screen.
       allow write: if isSignedIn()
                    && resource == null
                    && request.auth.token.email != null
+                   && request.auth.token.email_verified == true
                    && request.resource.size < 2 * 1024 * 1024  // 2 MB
                    && request.resource.contentType.matches('image/(png|jpeg|webp)');
     }
