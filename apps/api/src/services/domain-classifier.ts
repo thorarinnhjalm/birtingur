@@ -1,4 +1,5 @@
 import { AD_CATEGORY_SLUGS, SENSITIVE_AD_CATEGORIES } from '@ada/shared';
+import { domainToASCII } from 'node:url';
 import { AppError } from '../lib/errors.js';
 import { ssrfGuardedFetch } from './ai-creative/ssrf.js';
 
@@ -314,9 +315,27 @@ function classifyLocal(text: string): { categories: string[]; confidence: number
 /**
  * Scrapes a domain's homepage and classifies its category using Gemini or a rule-based fallback.
  */
-// Same shape as the publisher DomainSchema in @ada/shared: a bare hostname,
-// no scheme, port, path, credentials or IP literal.
-const BARE_DOMAIN = /^([a-z0-9](-?[a-z0-9])*\.)+[a-z]{2,}$/;
+// A bare public hostname: no scheme, port, path, credentials or IP literal.
+// Like the publisher DomainSchema in @ada/shared, but tolerant of `--` so
+// punycode (xn--…) hosts pass.
+const BARE_DOMAIN = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
+
+/**
+ * Reduces whatever the onboarding forms send (`https://www.Example.is/vorur?x=1`,
+ * `þjóðleikhúsið.is`) to the bare ASCII hostname, or null when the input is
+ * not a plain public hostname. Credentials, ports and IP literals are refused
+ * outright rather than stripped — nobody types those by accident.
+ */
+export function normalizeDomainInput(input: string): string | null {
+  const stripped = input
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .split(/[/?#]/)[0]!;
+  if (!stripped || /[@:\s\\]/.test(stripped)) return null;
+  const ascii = domainToASCII(stripped.toLowerCase()).replace(/^www\./, '');
+  if (!ascii || ascii.length > 253 || !BARE_DOMAIN.test(ascii)) return null;
+  return ascii;
+}
 
 /** Fetches a site's HTML for classification. Injectable so tests need no network. */
 export type HomepageFetcher = (url: string) => Promise<string>;
@@ -327,20 +346,16 @@ export async function scrapeAndClassifyDomain(
   domain: string,
   fetchHomepage: HomepageFetcher = guardedHomepageFetch,
 ): Promise<ClassificationResult> {
-  const cleanDomain = domain
-    .trim()
-    .replace(/^(https?:\/\/)?(www\.)?/i, '')
-    .replace(/\/+$/, '')
-    .toLowerCase();
-
   // The caller-supplied value becomes a URL this server fetches. It used to be
   // interpolated unchecked and fetched with redirects followed, over http as
   // well as https — so `domain` could name an internal address, a port, or a
-  // path on someone else's host. Now it must be a bare public hostname, and
-  // the fetch goes through the same SSRF guard as the creative wizard (https
-  // only, port 443, no private/loopback/link-local targets, every redirect
-  // hop re-validated, size and time capped).
-  if (!BARE_DOMAIN.test(cleanDomain)) {
+  // path on someone else's host. Now it must reduce to a bare public hostname,
+  // only that host's front page is requested, and the fetch goes through the
+  // same SSRF guard as the creative wizard (https only, port 443, no
+  // private/loopback/link-local targets, every redirect hop re-validated,
+  // size and time capped).
+  const cleanDomain = normalizeDomainInput(domain);
+  if (!cleanDomain) {
     throw new AppError(400, 'Ógilt lén', 'BAD_REQUEST');
   }
 

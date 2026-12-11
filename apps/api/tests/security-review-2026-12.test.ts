@@ -12,13 +12,20 @@ import { createAdvertiser } from '../src/services/advertisers';
 import { createNotification, listNotifications } from '../src/services/notifications';
 import { isCronAuthorized } from '../src/lib/cron-auth';
 import { __resetHourlyRateLimitMemory } from '../src/lib/rate-limit';
-import { scrapeAndClassifyDomain } from '../src/services/domain-classifier';
+import { normalizeDomainInput, scrapeAndClassifyDomain } from '../src/services/domain-classifier';
 
 import type * as firebaseModule from '../src/lib/firebase';
 
 // Pre-launch security review, 2026-12. Each block pins one hole that was open
 // on main: the request that used to succeed, and the legitimate request next
 // to it that must keep working.
+
+// Every hostname "resolves" to whatever the test sets here, so the SSRF guard
+// can be exercised without real DNS.
+const dnsState = { address: '10.0.0.5' };
+vi.mock('node:dns/promises', () => ({
+  lookup: async () => [{ address: dnsState.address, family: 4 }],
+}));
 
 vi.mock('../src/lib/firebase', async (importOriginal) => {
   const original = await importOriginal<typeof firebaseModule>();
@@ -80,6 +87,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   redisState.configured = false;
   redisState.counters.clear();
+  dnsState.address = '10.0.0.5';
   __resetHourlyRateLimitMemory();
 });
 
@@ -159,6 +167,13 @@ describe('PATCH /v1/publishers/me only changes fields the publisher owns', () =>
       body: JSON.stringify({ domain: 'Victim.is' }),
     });
     expect(res.status).toBe(409);
+
+    const www = await app.request('/v1/publishers/me', {
+      method: 'PATCH',
+      headers: as(mallory),
+      body: JSON.stringify({ domain: 'www.victim.is' }),
+    });
+    expect(www.status).toBe(409);
     expect((await getPublisherById(mine.id))?.domain).toBe('mallory.is');
   });
 
@@ -365,10 +380,11 @@ describe('POST /v1/publishers/analyze-domain', () => {
     'localhost',
     'localhost:6379',
     'example.is:8080',
-    'example.is/admin',
     'user:pass@example.is',
-    'example.is?x=1',
+    'https://user@example.is/',
     '[::1]',
+    'ekki lén',
+    '',
   ])('rejects %s without fetching anything', async (domain) => {
     const res = await app.request('/v1/publishers/analyze-domain', {
       method: 'POST',
@@ -385,16 +401,65 @@ describe('POST /v1/publishers/analyze-domain', () => {
       app.request('/v1/publishers/analyze-domain', {
         method: 'POST',
         headers: as(mallory),
-        body: JSON.stringify({ domain: 'not-a-domain' }),
+        body: JSON.stringify({ domain: 'uppskriftir.is' }),
       });
 
-    // Twenty calls reach validation (400: the value is not a domain)...
     for (let i = 0; i < 20; i++) {
-      expect((await call()).status).toBe(400);
+      expect((await call()).status).toBe(200);
     }
-    // ...the twenty-first is refused by the limiter.
     expect((await call()).status).toBe(429);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('a malformed domain does not spend the daily allowance', async () => {
+    redisState.configured = true;
+    for (let i = 0; i < 25; i++) {
+      const res = await app.request('/v1/publishers/analyze-domain', {
+        method: 'POST',
+        headers: as(mallory),
+        body: JSON.stringify({ domain: 'localhost:6379' }),
+      });
+      expect(res.status).toBe(400);
+    }
+    expect(redisState.counters.size).toBe(0);
+  });
+
+  it('never fetches a public-looking hostname that resolves to a private address', async () => {
+    dnsState.address = '169.254.169.254';
+    const res = await app.request('/v1/publishers/analyze-domain', {
+      method: 'POST',
+      headers: as(mallory),
+      body: JSON.stringify({ domain: 'rebind.example.is' }),
+    });
+    // Classified from the name alone; the server made no request.
+    expect(res.status).toBe(200);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('refuses a redirect from a public host into a private one', async () => {
+    dnsState.address = '93.184.216.34';
+    vi.mocked(fetch).mockResolvedValueOnce({
+      status: 302,
+      ok: false,
+      headers: new Headers({ location: 'https://127.0.0.1/admin' }),
+    } as any);
+    const res = await app.request('/v1/publishers/analyze-domain', {
+      method: 'POST',
+      headers: as(mallory),
+      body: JSON.stringify({ domain: 'redirector.example.is' }),
+    });
+    expect(res.status).toBe(200);
+    // Exactly the first, public request; the redirect target was never requested.
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(String(vi.mocked(fetch).mock.calls[0]![0])).toBe('https://redirector.example.is/');
+  });
+
+  it('reduces what the onboarding forms send to the bare host', () => {
+    expect(normalizeDomainInput('https://www.Example.is/vorur/sumar?utm=x')).toBe('example.is');
+    expect(normalizeDomainInput('example.is?utm=x')).toBe('example.is');
+    expect(normalizeDomainInput('þjóðleikhúsið.is')).toMatch(/^xn--.+\.is$/);
+    expect(normalizeDomainInput('example.is:8080')).toBeNull();
+    expect(normalizeDomainInput('10.0.0.1')).toBeNull();
   });
 
   it('classifies through the injected fetcher over https only', async () => {

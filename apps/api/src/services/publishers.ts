@@ -33,7 +33,8 @@ export async function createPublisher(input: {
   const publisherData = {
     id,
     ownerEmail: input.ownerEmail,
-    domain: input.domain,
+    // Lower-cased so getPublisherByDomain (which lower-cases its query) finds it.
+    domain: typeof input.domain === 'string' ? input.domain.toLowerCase() : input.domain,
     displayName: input.displayName,
     payoutMethod: input.payoutMethod,
     contentPolicy: input.contentPolicy,
@@ -153,8 +154,8 @@ const UpdatePublisherInputSchema = z.object({
   categories: z.unknown().optional(),
   integrationPreference: z.unknown().optional(),
   estimatedSlotsCount: z.unknown().optional(),
-  payoutMethod: z.record(z.unknown()).optional(),
-  contentPolicy: z.record(z.unknown()).optional(),
+  payoutMethod: z.record(z.unknown()).nullish(),
+  contentPolicy: z.record(z.unknown()).nullish(),
 });
 
 export type UpdatePublisherInput = Partial<
@@ -178,7 +179,7 @@ export async function updatePublisher(
   // Drop keys that were absent (or explicitly undefined) so they cannot
   // overwrite stored values in the merge below.
   const updates = Object.fromEntries(
-    Object.entries(parsedUpdates).filter(([, v]) => v !== undefined),
+    Object.entries(parsedUpdates).filter(([, v]) => v !== undefined && v !== null),
   ) as UpdatePublisherInput;
   assertValidBlockedCategories(updates.contentPolicy);
   const pubRef = db.collection(COLLECTIONS.publishers).doc(id).withConverter(publisherConverter);
@@ -196,9 +197,15 @@ export async function updatePublisher(
   if (typeof updates.domain === 'string') {
     updates.domain = updates.domain.toLowerCase();
     if (updates.domain !== current.domain.toLowerCase()) {
-      const taken = await getPublisherByDomain(updates.domain);
-      if (taken && taken.id !== id) {
-        throw new AppError(409, 'Publisher profile already exists for this domain', 'CONFLICT');
+      // Compared without a leading `www.`, so `www.x.is` cannot sit beside
+      // `x.is`. Domains stored before 2026-12 may be mixed-case and are not
+      // found by this lookup until they are backfilled.
+      const bare = updates.domain.replace(/^www\./, '');
+      for (const candidate of [bare, `www.${bare}`]) {
+        const taken = await getPublisherByDomain(candidate);
+        if (taken && taken.id !== id) {
+          throw new AppError(409, 'Publisher profile already exists for this domain', 'CONFLICT');
+        }
       }
     }
   }

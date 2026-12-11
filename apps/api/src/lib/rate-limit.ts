@@ -17,7 +17,7 @@ import { getRedis, isRedisConfigured } from './redis.js';
  */
 export type RateLimitBucket = 'gen-copy' | 'gen-render' | 'gen-logo' | 'analyze-domain' | 'ai-tips';
 
-// `analyze-domain` (keyed by caller email — the onboarding flows call it
+// `analyze-domain` (keyed by caller uid — the onboarding flows call it
 // before any publisher/advertiser profile exists) and `ai-tips` (keyed by
 // advertiser id) were added in the 2026-12 security review: both reach Gemini
 // and until then had no cap at all, so any signed-in account could run up the

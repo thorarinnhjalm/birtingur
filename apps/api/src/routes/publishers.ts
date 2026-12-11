@@ -9,7 +9,7 @@ import {
 } from '../services/publishers.js';
 import { getPublisherStats, getAggregatedPublisherStats } from '../services/publisher-stats.js';
 import { AppError } from '../lib/errors.js';
-import { scrapeAndClassifyDomain } from '../services/domain-classifier.js';
+import { normalizeDomainInput, scrapeAndClassifyDomain } from '../services/domain-classifier.js';
 import {
   getOrCreateWidgetKey,
   getWidgetKeyByTargetId,
@@ -114,10 +114,16 @@ publishersRouter.post('/analyze-domain', async (c) => {
     throw new AppError(400, 'Domain is required', 'BAD_REQUEST');
   }
 
+  // Shape check first (no I/O), so a typo does not spend the daily allowance.
+  if (!normalizeDomainInput(domain)) {
+    throw new AppError(400, 'Ógilt lén', 'BAD_REQUEST');
+  }
+
   // Reachable by any signed-in account (both onboarding flows call it before
   // a profile exists), and every call is a server-side fetch plus a Gemini
   // call — so it is capped per caller per day, checked before any network I/O.
-  const { allowed } = await checkGenerationRateLimit('analyze-domain', user.email);
+  // Keyed on uid: always present, and keeps email addresses out of Redis keys.
+  const { allowed } = await checkGenerationRateLimit('analyze-domain', user.uid);
   if (!allowed) {
     throw new AppError(
       429,
