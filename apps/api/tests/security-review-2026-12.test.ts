@@ -159,7 +159,13 @@ describe('PATCH /v1/publishers/me only changes fields the publisher owns', () =>
 
   it('refuses a domain that another publisher has registered', async () => {
     const mine = await makePublisher(mallory.email, 'mallory.is');
-    await makePublisher(victim.email, 'victim.is');
+    // Held = proven: since domain verification, only a verified publisher
+    // blocks others from its domain (tests/domain-verification.test.ts).
+    const theirs = await makePublisher(victim.email, 'victim.is');
+    await db
+      .collection(COLLECTIONS.publishers)
+      .doc(theirs.id)
+      .update({ 'domainVerification.status': 'verified' });
 
     const res = await app.request('/v1/publishers/me', {
       method: 'PATCH',

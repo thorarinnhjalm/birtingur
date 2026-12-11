@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { usePublisher } from '@/hooks/usePublisher';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -15,6 +16,7 @@ import { DomainVerificationCard } from '@/components/publisher/DomainVerificatio
 
 export default function Settings() {
   const { data: publisher, isLoading, refetch } = usePublisher();
+  const queryClient = useQueryClient();
 
   const [displayName, setDisplayName] = useState('');
   const [domain, setDomain] = useState('');
@@ -90,7 +92,10 @@ export default function Settings() {
       fetchWidgetKey();
       fetchApiKeys();
     }
-  }, [publisher]);
+    // Seeded once per site, not on every refetch: verifying the domain from
+    // the card above refetches the profile, and re-seeding then would throw
+    // away whatever is typed but unsaved in this form.
+  }, [publisher?.id]);
 
   const handleGenerateKey = async () => {
     setGeneratingKey(true);
@@ -204,6 +209,9 @@ export default function Settings() {
       });
       setSaved(true);
       refetch();
+      // The dashboard home lists sites from this query, including whether
+      // each still needs its domain verified.
+      queryClient.invalidateQueries({ queryKey: ['publishers', 'all'] });
       setTimeout(() => setSaved(false), 3000);
     } catch (err: any) {
       setError(err.message || 'Ekki tókst að vista stillingar.');

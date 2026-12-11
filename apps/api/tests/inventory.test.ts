@@ -16,7 +16,7 @@ vi.mock('../src/lib/firebase', () => {
                 if (colName === 'publishers') {
                   return {
                     docs: mockPublishers.map((p) => ({
-                      data: () => p,
+                      data: () => ({ createdAt: new Date('2026-01-01'), ...p }),
                     })),
                   };
                 }

@@ -39,7 +39,7 @@ vi.mock('../src/lib/firebase', () => ({
                 const found = mockState.publishers.find((p) => p.id === id) || mockState.publisher;
                 return {
                   exists: found !== null,
-                  data: () => found,
+                  data: () => found && { createdAt: new Date('2026-01-01'), ...found },
                 };
               }
               if (colName === 'campaigns') {
@@ -394,8 +394,16 @@ describe('pushSlotCache helper', () => {
       expect(slotEntry().activeCreatives).toHaveLength(1);
     });
 
+    it('does not serve a publisher that has merely lost the field', async () => {
+      serveableFixture(undefined);
+      mockState.publisher.createdAt = new Date('2027-01-15');
+      await pushSlotCache('slot_123');
+      expect(slotEntry().activeCreatives).toEqual([]);
+    });
+
     it('keeps serving a publisher registered before verification existed', async () => {
       serveableFixture(undefined);
+      mockState.publisher.createdAt = new Date('2026-06-01');
       await pushSlotCache('slot_123');
       expect(slotEntry().activeCreatives).toHaveLength(1);
     });

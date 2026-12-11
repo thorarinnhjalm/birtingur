@@ -46,16 +46,39 @@ beforeEach(() => {
 
 describe('DomainVerificationCard', () => {
   it('renders nothing for a verified publisher or one that predates verification', () => {
-    const { unmount } = render(
+    render(
       <QueryClientProvider client={new QueryClient()}>
         <DomainVerificationCard
           publisher={publisher({ domainVerification: { status: 'verified', token: TOKEN } })}
         />
-        <DomainVerificationCard publisher={publisher({ domainVerification: undefined })} />
+        <DomainVerificationCard
+          publisher={publisher({
+            domainVerification: undefined,
+            // As it arrives from the API: an ISO string, before the cutoff.
+            createdAt: '2026-06-01T00:00:00.000Z' as unknown as Date,
+          })}
+        />
       </QueryClientProvider>,
     );
     expect(screen.queryByRole('heading')).toBeNull();
-    unmount();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('offers to fetch a token when an unverified publisher has none', async () => {
+    apiFetch.mockResolvedValue({ verified: false, unreachable: false, publisher: publisher() });
+    const { invalidate } = renderCard(
+      publisher({
+        domainVerification: undefined,
+        createdAt: '2027-01-15T00:00:00.000Z' as unknown as Date,
+      }),
+    );
+    expect(screen.getByRole('heading', { name: 'Staðfestu lénið matarbloggid.is' })).toBeTruthy();
+    expect(screen.queryByText(TOKEN)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sækja staðfestingarkóða' }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(2));
+    // Not a failed verification: nothing was on the site to find yet.
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('shows the token in both forms and says what is at stake', () => {
@@ -85,13 +108,31 @@ describe('DomainVerificationCard', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('confirms the verification once the refreshed profile arrives', async () => {
+    apiFetch.mockResolvedValue({ verified: true, unreachable: false, publisher: publisher() });
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const ui = (p: Publisher) => (
+      <QueryClientProvider client={client}>
+        <DomainVerificationCard publisher={p} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(ui(publisher()));
+    fireEvent.click(screen.getByRole('button', { name: 'Staðfesta lén' }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalled());
+
+    rerender(ui(publisher({ domainVerification: { status: 'verified', token: TOKEN } })));
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toMatch(/matarbloggid\.is er staðfest/),
+    );
+    expect(screen.queryByRole('button', { name: 'Staðfesta lén' })).toBeNull();
+  });
+
   it('explains a miss, and tells an unreachable site apart from missing proof', async () => {
     apiFetch.mockResolvedValueOnce({ verified: false, unreachable: false, publisher: publisher() });
     const { invalidate } = renderCard(publisher());
 
     fireEvent.click(screen.getByRole('button', { name: 'Staðfesta lén' }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/fundum hvorki pláss/);
-    expect(invalidate).not.toHaveBeenCalled();
+    expect((await screen.findByRole('alert')).textContent).toMatch(/fundum hvorki skrá/);
 
     apiFetch.mockResolvedValueOnce({ verified: false, unreachable: true, publisher: publisher() });
     fireEvent.click(screen.getByRole('button', { name: 'Staðfesta lén' }));

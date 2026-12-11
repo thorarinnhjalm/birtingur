@@ -46,9 +46,13 @@ export const PublisherStatusSchema = z.enum(['active', 'suspended']);
 export type PublisherStatus = z.infer<typeof PublisherStatusSchema>;
 
 /**
- * Proof that the account controls the domain it registered. ABSENT means the
- * publisher predates domain verification (2026-12) and is treated as verified,
- * so nothing changed for sites that were already serving. `pending` means no
+ * Publishers created before this moment predate domain verification and are
+ * grandfathered: nothing changed for sites that were already serving.
+ */
+export const DOMAIN_VERIFICATION_REQUIRED_FROM = new Date('2026-12-12T00:00:00.000Z');
+
+/**
+ * Proof that the account controls the domain it registered. `pending` means no
  * campaign is cached for the publisher's slots (see api `lib/push-cache.ts`),
  * so an unproven domain earns nothing.
  */
@@ -62,12 +66,28 @@ export const DomainVerificationSchema = z.object({
 });
 export type DomainVerification = z.infer<typeof DomainVerificationSchema>;
 
+/**
+ * Whether campaigns may serve on this publisher's domain.
+ *
+ * A missing `domainVerification` counts as verified ONLY for a publisher
+ * created before `DOMAIN_VERIFICATION_REQUIRED_FROM`. It must not be "absent
+ * means verified" for everyone: code that predates the field (an old
+ * deployment still reachable by URL, a rollback, a raw-writing script)
+ * rewrites the document without it, and that would turn any pending publisher
+ * into a verified one. `createdAt` survives those rewrites. Anything else
+ * without the field is unverified and gets a token on its next verification
+ * attempt or profile save.
+ *
+ * `createdAt` is a Date on the server and an ISO string in API responses.
+ */
 export function isDomainVerified(publisher: {
   domainVerification?: DomainVerification | undefined;
+  createdAt?: Date | string | number | undefined;
 }): boolean {
-  return (
-    publisher.domainVerification === undefined || publisher.domainVerification.status === 'verified'
-  );
+  if (publisher.domainVerification) return publisher.domainVerification.status === 'verified';
+  if (publisher.createdAt === undefined || publisher.createdAt === null) return false;
+  const created = new Date(publisher.createdAt).getTime();
+  return Number.isFinite(created) && created < DOMAIN_VERIFICATION_REQUIRED_FROM.getTime();
 }
 
 export const PublisherSchema = z.object({

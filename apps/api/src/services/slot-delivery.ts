@@ -312,17 +312,20 @@ function classify(input: {
   }
 
   if (!isDomainVerified(publisher)) {
-    const token = publisher.domainVerification?.token ?? '';
+    const token = publisher.domainVerification?.token;
+    const call = `verify_domain með publisherId "${publisher.id}" (eða "Staðfesta lén" í stillingum útgefanda í stjórnborði Birtings)`;
     return {
       status: 'domain_unverified',
       summary: `Lénið ${publisher.domain} er óstaðfest, svo öll pláss þess birta ${fallback} og skila engum tekjum.`,
       reasons: [
         'Birtingur hefur ekki fengið staðfest að þessi aðgangur ráði yfir léninu. Auglýsingar frá auglýsendum birtast ekki fyrr en það er gert.',
       ],
-      nextSteps: [
-        `Settu plássið inn á forsíðu ${publisher.domain}, eða bættu <meta name="birtingur-site-verification" content="${token}"> í <head> á forsíðunni, eða vistaðu skrána https://${publisher.domain}/.well-known/birtingur-verification.txt með innihaldinu ${token}.`,
-        'Smelltu svo á "Staðfesta lén" í stillingum útgefanda í stjórnborði Birtings (eða kallaðu á POST /v1/publishers/me/verify-domain).',
-      ],
+      nextSteps: token
+        ? [
+            `Gerðu eitt af þrennu: (a) vistaðu skrána https://${publisher.domain}/.well-known/birtingur-verification.txt með innihaldinu ${token} og engu öðru, (b) bættu <meta name="birtingur-site-verification" content="${token}"> í <head> á forsíðunni, eða (c) hafðu plássið (<div data-adplatform-slot="…">) í HTML-kóða forsíðunnar eins og þjónninn sendir hann. Leið (c) virkar ekki ef plássið er teiknað í vafranum eftir á, t.d. með React-einingunni; notaðu þá (a) eða (b).`,
+            `Kallaðu svo á ${call}.`,
+          ]
+        : [`Kallaðu á ${call} til að fá staðfestingarkóða fyrir lénið.`],
     };
   }
 

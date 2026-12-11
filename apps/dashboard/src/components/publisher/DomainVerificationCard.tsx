@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { isDomainVerified } from '@ada/shared';
 import type { Publisher } from '@ada/shared';
 import { apiFetch, ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
@@ -47,11 +48,12 @@ function CopyRow({ label, value }: { label: string; value: string }) {
  * so plainly, lists the three ways to prove it, and runs the check.
  *
  * Renders nothing for a verified publisher or one registered before
- * verification existed (no `domainVerification` field).
+ * verification existed (`isDomainVerified`).
  */
 export function DomainVerificationCard({ publisher }: { publisher: Publisher }) {
   const qc = useQueryClient();
   const [failure, setFailure] = useState<string | null>(null);
+  const verification = publisher.domainVerification;
 
   const verify = useMutation({
     mutationFn: () =>
@@ -61,15 +63,15 @@ export function DomainVerificationCard({ publisher }: { publisher: Publisher }) 
       }),
     onMutate: () => setFailure(null),
     onSuccess: (result) => {
-      if (result.verified) {
-        qc.invalidateQueries({ queryKey: ['publisher', 'me'] });
-        qc.invalidateQueries({ queryKey: ['publishers', 'all'] });
-        return;
-      }
+      // Always refresh: a verified site drops the warning everywhere, and a
+      // miss can still have issued a token the card needs to show.
+      qc.invalidateQueries({ queryKey: ['publisher', 'me'] });
+      qc.invalidateQueries({ queryKey: ['publishers', 'all'] });
+      if (result.verified || !verification) return;
       setFailure(
         result.unreachable
           ? `Við náðum ekki sambandi við https://${publisher.domain}. Athugaðu að vefurinn sé opinn á https og reyndu aftur.`
-          : `Við fundum hvorki pláss, merki né skrá á ${publisher.domain}. Ef þú varst að setja það inn getur tekið nokkrar mínútur þar til vefurinn sýnir breytinguna.`,
+          : `Við fundum hvorki skrá, merki né pláss í HTML-kóða ${publisher.domain}. Ef þú varst að setja það inn getur tekið nokkrar mínútur þar til vefurinn sýnir breytinguna.`,
       );
     },
     onError: (err) => {
@@ -81,42 +83,85 @@ export function DomainVerificationCard({ publisher }: { publisher: Publisher }) 
     },
   });
 
-  const verification = publisher.domainVerification;
-  if (!verification || verification.status !== 'pending') return null;
+  if (isDomainVerified(publisher)) {
+    // Verified just now, from this card: say so once instead of vanishing.
+    if (!verify.data?.verified) return null;
+    return (
+      <p
+        role="status"
+        className="flex items-center gap-2 rounded-card border border-emerald-200 bg-emerald-50 px-6 py-4 text-sm font-semibold text-emerald-900"
+      >
+        <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+          check_circle
+        </span>
+        Lénið {publisher.domain} er staðfest. Auglýsingar geta nú birst á vefnum.
+      </p>
+    );
+  }
+
+  const headingId = `domain-verify-${publisher.id}`;
+  const intro = (
+    <>
+      <h2 id={headingId} className="text-base font-bold text-slate-900">
+        Staðfestu lénið {publisher.domain}
+      </h2>
+      <p className="mt-1 max-w-prose text-sm font-medium leading-relaxed text-slate-700">
+        Auglýsingar frá auglýsendum birtast ekki á vefnum og hann skilar engum tekjum fyrr en við
+        höfum fengið staðfest að þú ráðir yfir léninu.
+      </p>
+    </>
+  );
+
+  if (!verification) {
+    // Unverified without a token yet: the first call issues one.
+    return (
+      <section
+        aria-labelledby={headingId}
+        className="rounded-card border border-amber-200 bg-amber-50 p-6"
+      >
+        {intro}
+        <div className="mt-5">
+          <Button type="button" onClick={() => verify.mutate()} loading={verify.isPending}>
+            Sækja staðfestingarkóða
+          </Button>
+        </div>
+        {failure && (
+          <InlineAlert className="mt-4" onDismiss={() => setFailure(null)}>
+            {failure}
+          </InlineAlert>
+        )}
+      </section>
+    );
+  }
 
   const metaTag = `<meta name="${META_NAME}" content="${verification.token}">`;
-  const headingId = `domain-verify-${publisher.id}`;
 
   return (
     <section
       aria-labelledby={headingId}
       className="rounded-card border border-amber-200 bg-amber-50 p-6"
     >
-      <h2 id={headingId} className="text-base font-bold text-slate-900">
-        Staðfestu lénið {publisher.domain}
-      </h2>
-      <p className="mt-1 max-w-prose text-sm font-medium leading-relaxed text-slate-700">
-        Auglýsingar frá auglýsendum birtast ekki á vefnum og hann skilar engum tekjum fyrr en við
-        höfum fengið staðfest að þú ráðir yfir léninu. Ein af þessum þremur leiðum dugar.
-      </p>
+      {intro}
+      <p className="mt-2 text-sm font-medium text-slate-700">Ein af þessum þremur leiðum dugar.</p>
 
       <ol className="mt-4 list-decimal space-y-4 pl-5 text-sm text-slate-800 marker:font-bold">
         <li>
-          <strong className="font-bold">Settu auglýsingapláss á forsíðuna.</strong> Ef pláss frá þér
-          er þegar á forsíðunni þarftu ekkert annað að gera en að smella á hnappinn hér fyrir neðan.
-        </li>
-        <li>
-          <strong className="font-bold">Eða bættu þessu merki í &lt;head&gt; á forsíðunni.</strong>
-          <CopyRow label="Afrita merkið" value={metaTag} />
-        </li>
-        <li>
-          <strong className="font-bold">Eða vistaðu textaskrá á vefnum</strong> á slóðinni{' '}
+          <strong className="font-bold">Vistaðu textaskrá á vefnum</strong> á slóðinni{' '}
           <code className="break-all font-mono text-[13px]">
             https://{publisher.domain}
             {FILE_PATH}
           </code>{' '}
           með þessu innihaldi og engu öðru.
           <CopyRow label="Afrita innihald skrárinnar" value={verification.token} />
+        </li>
+        <li>
+          <strong className="font-bold">Eða bættu þessu merki í &lt;head&gt; á forsíðunni.</strong>
+          <CopyRow label="Afrita merkið" value={metaTag} />
+        </li>
+        <li>
+          <strong className="font-bold">Eða hafðu auglýsingapláss frá þér á forsíðunni.</strong> Það
+          dugar ef plássið er í HTML-kóða síðunnar eins og vefþjónninn sendir hann. Ef plássið er
+          teiknað í vafranum eftir á, til dæmis með React, skaltu nota skrána eða merkið.
         </li>
       </ol>
 

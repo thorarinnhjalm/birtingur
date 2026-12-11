@@ -4,7 +4,7 @@ import {
   createPublisher,
   getPublisherByOwnerEmail,
   getPublishersByOwnerEmail,
-  getPublisherByDomain,
+  isDomainUnavailable,
   updatePublisher,
 } from '../services/publishers.js';
 import { getPublisherStats, getAggregatedPublisherStats } from '../services/publisher-stats.js';
@@ -59,13 +59,13 @@ publishersRouter.post('/', async (c) => {
   const user = c.get('user');
   const body = await c.req.json();
 
-  if (!body.domain) {
+  if (!body.domain || typeof body.domain !== 'string') {
     throw new AppError(400, 'Domain is required', 'BAD_REQUEST');
   }
 
-  // Check if publisher with this domain already exists
-  const existing = await getPublisherByDomain(body.domain);
-  if (existing) {
+  // A domain someone has proven control of cannot be registered again; an
+  // unproven claim by another account does not block (see isDomainUnavailable).
+  if (await isDomainUnavailable(body.domain, { ownerEmail: user.email })) {
     throw new AppError(409, 'Publisher profile already exists for this domain', 'CONFLICT');
   }
 
@@ -164,8 +164,9 @@ publishersRouter.patch('/me', async (c) => {
 
 // Checks the publisher's own site for proof of control (see
 // services/domain-verification.ts). Each call is up to two server-side
-// fetches of a caller-chosen host, so it is capped per caller per day before
-// any network I/O. `publisherId` picks one of the caller's sites; without it
+// fetches of the registered host, so it is capped per publisher per day
+// before any network I/O (per publisher, not per caller: an account can mint
+// API keys, and each key would otherwise get its own allowance). `publisherId` picks one of the caller's sites; without it
 // the first one is used, like the other /me routes.
 publishersRouter.post('/me/verify-domain', async (c) => {
   const user = c.get('user');
@@ -184,7 +185,7 @@ publishersRouter.post('/me/verify-domain', async (c) => {
     target = match;
   }
 
-  const { allowed } = await checkGenerationRateLimit('verify-domain', user.uid);
+  const { allowed } = await checkGenerationRateLimit('verify-domain', target.id);
   if (!allowed) {
     throw new AppError(
       429,

@@ -1,5 +1,22 @@
+import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { apiCall } from '../../lib/api-client.js';
+
+const Input = z.object({
+  publisherId: z
+    .string()
+    .optional()
+    .describe(
+      'Auðkenni vefsins sem á að staðfesta, t.d. "pub_abc123". Sleppa má ef aðgangurinn á aðeins einn vef.',
+    ),
+});
+
+interface VerifyResponse {
+  verified: boolean;
+  unreachable: boolean;
+  method?: string;
+  publisher: { id: string; domain: string; domainVerification?: unknown };
+}
 
 /**
  * A publisher's slots serve no advertiser campaigns until the domain is
@@ -13,16 +30,25 @@ export function registerVerifyDomain(server: McpServer, apiKey: string) {
     {
       title: 'Staðfesta lén',
       description:
-        'Biður Birting um að sækja forsíðu lénsins og athuga hvort þar sé sönnun þess að þessi aðgangur ráði yfir því: innsett auglýsingapláss frá þessum útgefanda, <meta name="birtingur-site-verification"> merki eða skráin /.well-known/birtingur-verification.txt. Pláss birta engar auglýsingar frá auglýsendum fyrr en lénið er staðfest. check_slot_delivery sýnir stöðuna (domain_unverified) og staðfestingarkóðann. Skilar verified: true/false.',
-      inputSchema: {},
+        'Biður Birting um að sækja vefinn og athuga hvort þar sé sönnun þess að þessi aðgangur ráði yfir léninu: skráin /.well-known/birtingur-verification.txt, <meta name="birtingur-site-verification"> merki í <head> á forsíðunni, eða auglýsingapláss frá þessum útgefanda í HTML-kóða forsíðunnar. Pláss birta engar auglýsingar frá auglýsendum fyrr en lénið er staðfest. check_slot_delivery sýnir stöðuna (domain_unverified) og staðfestingarkóðann. Skilar verified: true/false; unreachable: true þýðir að vefurinn svaraði ekki á https.',
+      inputSchema: Input.shape,
     },
-    async () => {
-      const r = await apiCall<unknown>('/v1/publishers/me/verify-domain', {
+    async ({ publisherId }) => {
+      const r = await apiCall<VerifyResponse>('/v1/publishers/me/verify-domain', {
         method: 'POST',
-        body: {},
+        body: publisherId ? { publisherId } : {},
         apiKey,
       });
-      return { content: [{ type: 'text' as const, text: JSON.stringify(r, null, 2) }] };
+      // Only what the agent needs — the full profile carries payout details.
+      const summary = {
+        verified: r.verified,
+        unreachable: r.unreachable,
+        ...(r.method ? { method: r.method } : {}),
+        publisherId: r.publisher.id,
+        domain: r.publisher.domain,
+        domainVerification: r.publisher.domainVerification ?? null,
+      };
+      return { content: [{ type: 'text' as const, text: JSON.stringify(summary, null, 2) }] };
     },
   );
 }

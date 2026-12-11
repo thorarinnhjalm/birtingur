@@ -16,8 +16,8 @@ import {
   SENSITIVE_AD_CATEGORY_SLUGS,
   ctrCounterKey,
   MAX_CACHED_VARIANTS_PER_CAMPAIGN,
+  isDomainVerified,
 } from '@ada/shared';
-import { isDomainVerified } from '@ada/shared';
 import type { SlotCacheEntry, CachedCreative, Creative, Publisher, Campaign } from '@ada/shared';
 
 const key = (slotId: string) => `slot:${slotId}`;

@@ -87,6 +87,19 @@ async function makePublisher(ownerEmail: string, domain: string) {
   });
 }
 
+/** Rewrites the doc the way pre-verification code would: without the field. */
+async function storeWithoutVerification(
+  created: Awaited<ReturnType<typeof makePublisher>>,
+  createdAt: Date,
+) {
+  const { domainVerification: _dropped, ...rest } = created;
+  await db
+    .collection(COLLECTIONS.publishers)
+    .doc(created.id)
+    .withConverter(publisherConverter)
+    .set({ ...rest, createdAt } as typeof created);
+}
+
 /** A site: URL → body. Anything not listed is unreachable. */
 function site(pages: Record<string, string>) {
   const calls: string[] = [];
@@ -124,12 +137,7 @@ describe('a new publisher starts unverified', () => {
 
   it('a publisher stored before verification existed counts as verified', async () => {
     const created = await makePublisher(owner.email, 'gamall-vefur.is');
-    const { domainVerification: _dropped, ...legacy } = created;
-    await db
-      .collection(COLLECTIONS.publishers)
-      .doc(created.id)
-      .withConverter(publisherConverter)
-      .set(legacy as typeof created);
+    await storeWithoutVerification(created, new Date('2026-06-01T00:00:00Z'));
 
     const stored = await getPublisherById(created.id);
     expect(stored?.domainVerification).toBeUndefined();
@@ -140,6 +148,101 @@ describe('a new publisher starts unverified', () => {
     const result = await verifyPublisherDomain(created.id, fetcher);
     expect(result.verified).toBe(true);
     expect(calls).toEqual([]);
+  });
+});
+
+describe('losing the field does not verify a publisher', () => {
+  // Code that predates the field (an old deployment, a script) rewrites the
+  // document without it. For a publisher created after the cutoff that must
+  // read as unverified, never as grandfathered.
+  it('a post-cutoff publisher without the field is unverified and is issued a new token', async () => {
+    const created = await makePublisher(owner.email, 'tyndur-koda.is');
+    await storeWithoutVerification(created, new Date('2027-01-15T00:00:00Z'));
+
+    const stored = await getPublisherById(created.id);
+    expect(isDomainVerified(stored!)).toBe(false);
+
+    const { fetcher, calls } = site({
+      [`https://tyndur-koda.is${VERIFICATION_FILE_PATH}`]: created.domainVerification!.token,
+    });
+    const first = await verifyPublisherDomain(created.id, fetcher);
+    expect(first.verified).toBe(false);
+    expect(calls).toEqual([]);
+    const issued = first.publisher.domainVerification;
+    expect(issued?.status).toBe('pending');
+    expect(issued?.token).not.toBe(created.domainVerification!.token);
+
+    // The old token on the site no longer proves anything.
+    expect((await verifyPublisherDomain(created.id, fetcher)).verified).toBe(false);
+  });
+
+  it('a profile save also issues the token', async () => {
+    const created = await makePublisher(owner.email, 'vistun-koda.is');
+    await storeWithoutVerification(created, new Date('2027-01-15T00:00:00Z'));
+    const saved = await updatePublisher(created.id, { displayName: 'Nýtt' });
+    expect(saved.domainVerification?.status).toBe('pending');
+  });
+});
+
+describe('an unproven claim does not lock the domain', () => {
+  it('lets another account register a domain that is only claimed, not one that is verified', async () => {
+    const squatter = await makePublisher(other.email, 'eftirsott.is');
+
+    const claimed = await app.request('/v1/publishers', {
+      method: 'POST',
+      headers: as(owner),
+      body: JSON.stringify({
+        domain: 'eftirsott.is',
+        displayName: 'Rétti eigandinn',
+        categories: ['matur'],
+      }),
+    });
+    expect(claimed.status).toBe(201);
+    const mine = (await claimed.json()) as { id: string; domainVerification: { token: string } };
+
+    // The real owner proves it; the squatter cannot.
+    const { fetcher } = site({
+      [`https://eftirsott.is${VERIFICATION_FILE_PATH}`]: mine.domainVerification.token,
+    });
+    expect((await verifyPublisherDomain(mine.id, fetcher)).verified).toBe(true);
+    expect((await verifyPublisherDomain(squatter.id, fetcher)).verified).toBe(false);
+
+    // Now the domain is held: a third claim, with or without www, is refused.
+    for (const domain of ['eftirsott.is', 'www.eftirsott.is']) {
+      const third = await app.request('/v1/publishers', {
+        method: 'POST',
+        headers: as({ uid: 'u-third', email: 'thridji@example.is', email_verified: true }),
+        body: JSON.stringify({ domain, displayName: 'Þriðji', categories: ['matur'] }),
+      });
+      expect(third.status).toBe(409);
+    }
+  });
+
+  it('refuses the same account registering one domain twice', async () => {
+    await makePublisher(owner.email, 'tvisvar.is');
+    const again = await app.request('/v1/publishers', {
+      method: 'POST',
+      headers: as(owner),
+      body: JSON.stringify({
+        domain: 'www.tvisvar.is',
+        displayName: 'Aftur',
+        categories: ['matur'],
+      }),
+    });
+    expect(again.status).toBe(409);
+  });
+
+  it('refuses moving onto a verified domain by editing the profile', async () => {
+    const holder = await makePublisher(other.email, 'haldid.is');
+    const { fetcher } = site({
+      [`https://haldid.is${VERIFICATION_FILE_PATH}`]: holder.domainVerification!.token,
+    });
+    await verifyPublisherDomain(holder.id, fetcher);
+
+    const mine = await makePublisher(owner.email, 'mitt-eigid.is');
+    await expect(updatePublisher(mine.id, { domain: 'www.haldid.is' })).rejects.toMatchObject({
+      statusCode: 409,
+    });
   });
 });
 
@@ -160,14 +263,31 @@ describe('verifyPublisherDomain accepts only proof served by the domain', () => 
     expect((await getPublisherById(pub.id))?.domainVerification?.status).toBe('pending');
   });
 
-  it('only ever requests the registered host over https', async () => {
+  it('only ever requests the registered host, and its www twin when it does not answer', async () => {
     const pub = await makePublisher(owner.email, 'einn-vefur.is');
-    const { fetcher, calls } = site({});
-    await verifyPublisherDomain(pub.id, fetcher);
-    expect(calls).toEqual([
-      `https://einn-vefur.is${VERIFICATION_FILE_PATH}`,
-      'https://einn-vefur.is',
-    ]);
+    const down = site({});
+    await verifyPublisherDomain(pub.id, down.fetcher);
+    expect(down.calls.sort()).toEqual(
+      [
+        `https://einn-vefur.is${VERIFICATION_FILE_PATH}`,
+        'https://einn-vefur.is',
+        `https://www.einn-vefur.is${VERIFICATION_FILE_PATH}`,
+        'https://www.einn-vefur.is',
+      ].sort(),
+    );
+
+    const up = site({ 'https://einn-vefur.is': '<html></html>' });
+    await verifyPublisherDomain(pub.id, up.fetcher);
+    expect(up.calls.every((url) => url.startsWith('https://einn-vefur.is'))).toBe(true);
+  });
+
+  it('finds the proof on the www twin when the bare domain does not answer', async () => {
+    const pub = await makePublisher(owner.email, 'tvibura-vefur.is');
+    const { fetcher } = site({
+      [`https://www.tvibura-vefur.is${VERIFICATION_FILE_PATH}`]: pub.domainVerification!.token,
+    });
+    const result = await verifyPublisherDomain(pub.id, fetcher);
+    expect(result.verified).toBe(true);
   });
 
   it('verifies by the well-known file when its whole body is the token', async () => {
@@ -301,12 +421,7 @@ describe('the verification cannot be set or carried by the publisher', () => {
 
   it('changing the domain also un-verifies a publisher that predates verification', async () => {
     const created = await makePublisher(owner.email, 'eldri-vefur.is');
-    const { domainVerification: _dropped, ...legacy } = created;
-    await db
-      .collection(COLLECTIONS.publishers)
-      .doc(created.id)
-      .withConverter(publisherConverter)
-      .set(legacy as typeof created);
+    await storeWithoutVerification(created, new Date('2026-06-01T00:00:00Z'));
 
     const same = await updatePublisher(created.id, { displayName: 'Sama lén' });
     expect(same.domainVerification).toBeUndefined();
@@ -359,24 +474,58 @@ describe('POST /v1/publishers/me/verify-domain', () => {
     fetchSpy.mockRestore();
   });
 
-  it('is capped per caller per day, before any fetch', async () => {
+  it('is capped per publisher per day, and a capped call fetches nothing', async () => {
     redisState.configured = true;
     await makePublisher(owner.email, 'thak-vefur.is');
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    dnsState.address = '10.0.0.5';
+    // A public address, so the SSRF guard lets the fetch through and the
+    // only thing that can stop it is the cap.
+    dnsState.address = '93.184.216.34';
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response('<html></html>', { status: 200 }));
 
-    let last = 0;
-    for (let i = 0; i < 31; i++) {
+    for (let i = 0; i < 30; i++) {
       const res = await app.request('/v1/publishers/me/verify-domain', {
         method: 'POST',
         headers: as(owner),
         body: '{}',
       });
-      last = res.status;
-      if (i < 30) expect(res.status).toBe(200);
+      expect(res.status).toBe(200);
     }
-    expect(last).toBe(429);
+    expect(fetchSpy).toHaveBeenCalled();
+    fetchSpy.mockClear();
+
+    const capped = await app.request('/v1/publishers/me/verify-domain', {
+      method: 'POST',
+      // A different credential for the same account does not get a new allowance.
+      headers: as({ ...owner, uid: 'u-owner-second-device' }),
+      body: '{}',
+    });
+    expect(capped.status).toBe(429);
     expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it('verifies the site named by publisherId, not the first one', async () => {
+    const first = await makePublisher(owner.email, 'fyrsti-vefur.is');
+    const second = await makePublisher(owner.email, 'annar-vefur-minn.is');
+    dnsState.address = '93.184.216.34';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      return url === `https://annar-vefur-minn.is${VERIFICATION_FILE_PATH}`
+        ? new Response(second.domainVerification!.token, { status: 200 })
+        : new Response('not found', { status: 404 });
+    });
+
+    const res = await app.request('/v1/publishers/me/verify-domain', {
+      method: 'POST',
+      headers: as(owner),
+      body: JSON.stringify({ publisherId: second.id }),
+    });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { verified: boolean }).verified).toBe(true);
+    expect((await getPublisherById(second.id))?.domainVerification?.status).toBe('verified');
+    expect((await getPublisherById(first.id))?.domainVerification?.status).toBe('pending');
     fetchSpy.mockRestore();
   });
 });
@@ -431,5 +580,43 @@ describe('markup matchers', () => {
       false,
     );
     expect(htmlHasSlotEmbed('<div data-adplatform-slot="slot_abc"></div>', [])).toBe(false);
+  });
+
+  it('accepts unquoted attribute values, as minifiers emit them', () => {
+    expect(
+      htmlHasVerificationMeta(`<meta name=birtingur-site-verification content=${token}>`, token),
+    ).toBe(true);
+    expect(htmlHasSlotEmbed('<div data-adplatform-slot=slot_abc></div>', ['slot_abc'])).toBe(true);
+  });
+
+  it('ignores text that only looks like markup', () => {
+    const meta = `<meta name="birtingur-site-verification" content="${token}">`;
+    const embed = `<div data-adplatform-slot='slot_abc'></div>`;
+    const disguises = (inner: string) => [
+      `<p>hi ${inner.replace(/^<\w+ /, '').replace(/>.*$/, '')}</p>`, // bare attribute text
+      `<!-- ${inner} -->`,
+      `<script type="application/json">{"q":"${inner.replace(/"/g, "'")}"}</script>`,
+      `<script>var s = '${inner.replace(/'/g, '"')}';</script>`,
+      `<textarea>${inner}</textarea>`,
+      `<noscript>${inner}</noscript>`,
+      `<a title="${inner.replace(/"/g, "'")}">x</a>`,
+      `<a title='${inner.replace(/'/g, '"')}'>x</a>`,
+    ];
+    for (const html of disguises(meta)) {
+      expect(htmlHasVerificationMeta(html, token), html).toBe(false);
+    }
+    for (const html of disguises(embed)) {
+      expect(htmlHasSlotEmbed(html, ['slot_abc']), html).toBe(false);
+    }
+  });
+
+  it('does not accept a meta tag in the body', () => {
+    const meta = `<meta name="birtingur-site-verification" content="${token}">`;
+    expect(htmlHasVerificationMeta(`<html><head>${meta}</head><body></body></html>`, token)).toBe(
+      true,
+    );
+    expect(htmlHasVerificationMeta(`<html><head></head><body>${meta}</body></html>`, token)).toBe(
+      false,
+    );
   });
 });
