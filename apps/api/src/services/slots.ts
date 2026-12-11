@@ -148,6 +148,18 @@ export async function updateSlot(
 
   const current = doc.data()!;
 
+  // Only these fields are the owner's to change. The route passes the raw
+  // request body, and spreading it used to let a caller rewrite `id` or
+  // `publisherId` (re-parenting a slot onto another publisher's account and
+  // categories). Everything else is taken from the stored document.
+  const allowed: Partial<Pick<Slot, 'name' | 'sizes' | 'placement' | 'status' | 'fallbackType'>> =
+    {};
+  if (updates.name !== undefined) allowed.name = updates.name;
+  if (updates.sizes !== undefined) allowed.sizes = updates.sizes;
+  if (updates.placement !== undefined) allowed.placement = updates.placement;
+  if (updates.status !== undefined) allowed.status = updates.status;
+  if (updates.fallbackType !== undefined) allowed.fallbackType = updates.fallbackType;
+
   // A patch can never change pricing: any write pins the slot to the flat
   // CPM, which also migrates a legacy slot-priced doc the first time its
   // owner edits anything.
@@ -155,10 +167,10 @@ export async function updateSlot(
 
   const merged = {
     ...current,
-    ...updates,
+    ...allowed,
     pricing: updatedPricing,
-    placement: updates.placement
-      ? { ...current.placement, ...updates.placement }
+    placement: allowed.placement
+      ? { ...current.placement, ...allowed.placement }
       : current.placement,
   };
 

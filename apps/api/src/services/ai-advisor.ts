@@ -5,7 +5,7 @@
  * Falls back to rule-based tips if no GEMINI_API_KEY is set.
  */
 
-interface AdvisorContext {
+export interface AdvisorContext {
   impressions: number;
   clicks: number;
   ctr: number;
@@ -15,7 +15,7 @@ interface AdvisorContext {
   totalCampaigns: number;
 }
 
-function getRuleBasedTips(ctx: AdvisorContext): string[] {
+export function getRuleBasedTips(ctx: AdvisorContext): string[] {
   const tips: string[] = [];
   if (ctx.impressions === 0) {
     tips.push('Stofnaðu fyrstu herferðina og byrjaðu að ná til markhópsins þíns.');

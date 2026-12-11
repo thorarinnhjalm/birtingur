@@ -1,4 +1,5 @@
 import { collectOpsDiagnostics } from '../dist/src/services/ops-diagnostics.js';
+import { isCronAuthorized } from '../dist/src/lib/cron-auth.js';
 
 export const config = { runtime: 'nodejs' };
 
@@ -12,7 +13,7 @@ export const config = { runtime: 'nodejs' };
 // lookup of one publisher's stats doc left over from a specific incident —
 // which reported on that publisher forever and on nobody else.
 export async function GET(req) {
-  if (req.headers.get('Authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!isCronAuthorized(req.headers.get('Authorization'))) {
     return new Response('forbidden', { status: 403 });
   }
 

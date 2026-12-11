@@ -6,11 +6,12 @@ import {
   checkCronHeartbeats,
 } from '../dist/src/services/ops-alerts.js';
 import { previewCronBlockReason } from '../dist/src/lib/preview-guard.js';
+import { isCronAuthorized } from '../dist/src/lib/cron-auth.js';
 
 export const config = { runtime: 'nodejs' };
 
 export async function GET(req) {
-  if (req.headers.get('Authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!isCronAuthorized(req.headers.get('Authorization'))) {
     return new Response('forbidden', { status: 403 });
   }
 

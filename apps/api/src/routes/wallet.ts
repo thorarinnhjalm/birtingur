@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { randomBytes } from 'crypto';
+import { z } from 'zod';
 import { URL } from 'url';
 import { requireAuth, requireScope, type Env } from '../lib/auth.js';
 import { getAdvertiserByOwnerEmail } from '../services/advertisers.js';
@@ -18,6 +19,15 @@ function getTeya(): TeyaClient {
   if (process.env.TEYA_STUB === 'true') return new StubTeyaClient();
   throw new AppError(503, 'Payment provider is not configured', 'TEYA_NOT_CONFIGURED');
 }
+
+// Same bounds the dashboard's top-up form enforces (pages/advertiser/TopUp.tsx).
+// The amount is what the advertiser chooses to pay, so it legitimately comes
+// from the client — but it must be a whole number of krónur inside sane
+// bounds before it is handed to the payment provider (or, with TEYA_STUB, to
+// the ledger directly).
+const TopUpBodySchema = z.object({
+  amountIsk: z.number().int().min(2000).max(10_000_000),
+});
 
 export const walletRouter = new Hono<Env>();
 walletRouter.use('*', requireAuth);
@@ -66,7 +76,7 @@ walletRouter.post('/topup', async (c) => {
   if (!adv) {
     throw new AppError(404, 'Advertiser profile not found', 'NOT_FOUND');
   }
-  const body = (await c.req.json()) as { amountIsk: number };
+  const body = TopUpBodySchema.parse(await c.req.json().catch(() => ({})));
   const teya = getTeya();
 
   // Only honour the referer origin if it belongs to a trusted host, otherwise an

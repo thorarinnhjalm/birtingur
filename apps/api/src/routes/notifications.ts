@@ -36,8 +36,12 @@ notificationsRouter.get('/', async (c) => {
 
 // PATCH /v1/notifications/:id/read
 notificationsRouter.patch('/:id/read', async (c) => {
+  const user = c.get('user');
   const id = c.req.param('id');
-  await markNotificationAsRead(id);
+  const ok = await markNotificationAsRead(id, user.email, !!user.admin);
+  if (!ok) {
+    throw new AppError(404, 'Notification not found', 'NOT_FOUND');
+  }
   return c.json({ ok: true });
 });
 

@@ -1,5 +1,6 @@
 import { db } from '../lib/firebase.js';
 import { COLLECTIONS, publisherConverter } from '@ada/shared/firestore';
+import { z } from 'zod';
 import { PublisherSchema } from '@ada/shared/schemas';
 import type { Publisher } from '@ada/shared/types';
 import { SENSITIVE_AD_CATEGORY_SLUGS } from '@ada/shared';
@@ -32,7 +33,8 @@ export async function createPublisher(input: {
   const publisherData = {
     id,
     ownerEmail: input.ownerEmail,
-    domain: input.domain,
+    // Lower-cased so getPublisherByDomain (which lower-cases its query) finds it.
+    domain: typeof input.domain === 'string' ? input.domain.toLowerCase() : input.domain,
     displayName: input.displayName,
     payoutMethod: input.payoutMethod,
     contentPolicy: input.contentPolicy,
@@ -131,10 +133,54 @@ export async function getPublisherByDomain(domain: string): Promise<Publisher | 
   return firstDoc.data();
 }
 
+/**
+ * The ONLY fields a publisher may change on their own profile. `PATCH
+ * /v1/publishers/me` hands the raw request body to updatePublisher, which
+ * used to spread it over the stored document — so a caller could send
+ * `status` (un-suspend themselves), `ownerEmail`, `createdAt`, or `id`.
+ * `id` was the worst: every ownership check downstream trusts the `id` field
+ * read back from the caller's own document, so writing another publisher's id
+ * there handed over that publisher's slots, stats and payout listing.
+ *
+ * Zod strips unknown keys, so anything not listed here is dropped rather than
+ * rejected — the dashboard and MCP send only these. Suspension is admin-only
+ * (updatePublisherStatus). The value types are validated by PublisherSchema
+ * on the merged document below, so they stay loose here.
+ */
+const UpdatePublisherInputSchema = z.object({
+  displayName: z.unknown().optional(),
+  domain: z.unknown().optional(),
+  vatNumber: z.unknown().optional(),
+  categories: z.unknown().optional(),
+  integrationPreference: z.unknown().optional(),
+  estimatedSlotsCount: z.unknown().optional(),
+  payoutMethod: z.record(z.unknown()).nullish(),
+  contentPolicy: z.record(z.unknown()).nullish(),
+});
+
+export type UpdatePublisherInput = Partial<
+  Pick<
+    Publisher,
+    | 'displayName'
+    | 'domain'
+    | 'vatNumber'
+    | 'categories'
+    | 'integrationPreference'
+    | 'estimatedSlotsCount'
+    | 'contentPolicy'
+  >
+> & { payoutMethod?: Partial<NonNullable<Publisher['payoutMethod']>> };
+
 export async function updatePublisher(
   id: string,
-  updates: Partial<Omit<Publisher, 'id' | 'createdAt' | 'ownerEmail'>>,
+  rawUpdates: UpdatePublisherInput,
 ): Promise<Publisher> {
+  const parsedUpdates = UpdatePublisherInputSchema.parse(rawUpdates ?? {});
+  // Drop keys that were absent (or explicitly undefined) so they cannot
+  // overwrite stored values in the merge below.
+  const updates = Object.fromEntries(
+    Object.entries(parsedUpdates).filter(([, v]) => v !== undefined && v !== null),
+  ) as UpdatePublisherInput;
   assertValidBlockedCategories(updates.contentPolicy);
   const pubRef = db.collection(COLLECTIONS.publishers).doc(id).withConverter(publisherConverter);
 
@@ -145,10 +191,34 @@ export async function updatePublisher(
 
   const current = doc.data()!;
 
-  // Merge current and updates
+  // A domain is what earnings and brand-safety review attach to, and
+  // createPublisher's route refuses a domain that is already registered —
+  // an edit must not be a way around that.
+  if (typeof updates.domain === 'string') {
+    updates.domain = updates.domain.toLowerCase();
+    if (updates.domain !== current.domain.toLowerCase()) {
+      // Compared without a leading `www.`, so `www.x.is` cannot sit beside
+      // `x.is`. Domains stored before 2026-12 may be mixed-case and are not
+      // found by this lookup until they are backfilled.
+      const bare = updates.domain.replace(/^www\./, '');
+      for (const candidate of [bare, `www.${bare}`]) {
+        const taken = await getPublisherByDomain(candidate);
+        if (taken && taken.id !== id) {
+          throw new AppError(409, 'Publisher profile already exists for this domain', 'CONFLICT');
+        }
+      }
+    }
+  }
+
+  // Merge current and updates. `id`, `ownerEmail`, `status` and `createdAt`
+  // always come from the stored document (see UpdatePublisherInputSchema).
   const merged = {
     ...current,
     ...updates,
+    id: current.id,
+    ownerEmail: current.ownerEmail,
+    status: current.status,
+    createdAt: current.createdAt,
     payoutMethod: updates.payoutMethod
       ? { ...current.payoutMethod, ...updates.payoutMethod }
       : current.payoutMethod,

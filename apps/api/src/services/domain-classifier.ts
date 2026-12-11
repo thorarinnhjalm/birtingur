@@ -1,4 +1,7 @@
 import { AD_CATEGORY_SLUGS, SENSITIVE_AD_CATEGORIES } from '@ada/shared';
+import { domainToASCII } from 'node:url';
+import { AppError } from '../lib/errors.js';
+import { ssrfGuardedFetch } from './ai-creative/ssrf.js';
 
 export interface ClassificationResult {
   categories: string[];
@@ -312,27 +315,56 @@ function classifyLocal(text: string): { categories: string[]; confidence: number
 /**
  * Scrapes a domain's homepage and classifies its category using Gemini or a rule-based fallback.
  */
-export async function scrapeAndClassifyDomain(domain: string): Promise<ClassificationResult> {
-  const cleanDomain = domain.replace(/^(https?:\/\/)?(www\.)?/i, '').toLowerCase();
-  let html = '';
+// A bare public hostname: no scheme, port, path, credentials or IP literal.
+// Like the publisher DomainSchema in @ada/shared, but tolerant of `--` so
+// punycode (xn--…) hosts pass.
+const BARE_DOMAIN = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
 
-  const urls = [`https://${cleanDomain}`, `http://${cleanDomain}`];
-  for (const url of urls) {
-    try {
-      const res = await fetch(url, {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 ADA-AdPlatform-Scraper/1.0',
-        },
-        signal: globalThis.AbortSignal.timeout(6000),
-      });
-      if (res.ok) {
-        html = await res.text();
-        break;
-      }
-    } catch {
-      // Continue
-    }
+/**
+ * Reduces whatever the onboarding forms send (`https://www.Example.is/vorur?x=1`,
+ * `þjóðleikhúsið.is`) to the bare ASCII hostname, or null when the input is
+ * not a plain public hostname. Credentials, ports and IP literals are refused
+ * outright rather than stripped — nobody types those by accident.
+ */
+export function normalizeDomainInput(input: string): string | null {
+  const stripped = input
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .split(/[/?#]/)[0]!;
+  if (!stripped || /[@:\s\\]/.test(stripped)) return null;
+  const ascii = domainToASCII(stripped.toLowerCase()).replace(/^www\./, '');
+  if (!ascii || ascii.length > 253 || !BARE_DOMAIN.test(ascii)) return null;
+  return ascii;
+}
+
+/** Fetches a site's HTML for classification. Injectable so tests need no network. */
+export type HomepageFetcher = (url: string) => Promise<string>;
+
+const guardedHomepageFetch: HomepageFetcher = async (url) => (await ssrfGuardedFetch(url)).body;
+
+export async function scrapeAndClassifyDomain(
+  domain: string,
+  fetchHomepage: HomepageFetcher = guardedHomepageFetch,
+): Promise<ClassificationResult> {
+  // The caller-supplied value becomes a URL this server fetches. It used to be
+  // interpolated unchecked and fetched with redirects followed, over http as
+  // well as https — so `domain` could name an internal address, a port, or a
+  // path on someone else's host. Now it must reduce to a bare public hostname,
+  // only that host's front page is requested, and the fetch goes through the
+  // same SSRF guard as the creative wizard (https only, port 443, no
+  // private/loopback/link-local targets, every redirect hop re-validated,
+  // size and time capped).
+  const cleanDomain = normalizeDomainInput(domain);
+  if (!cleanDomain) {
+    throw new AppError(400, 'Ógilt lén', 'BAD_REQUEST');
+  }
+
+  let html = '';
+  try {
+    html = await fetchHomepage(`https://${cleanDomain}`);
+  } catch {
+    // Unreachable, blocked or non-https site: classify from the domain name
+    // alone (rule-based path below).
   }
 
   let title = '';

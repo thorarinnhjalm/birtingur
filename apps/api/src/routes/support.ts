@@ -7,6 +7,7 @@ import {
 } from '../services/support.js';
 import { AppError } from '../lib/errors.js';
 import { z } from 'zod';
+import { clientIp, isHourlyRateLimited } from '../lib/rate-limit.js';
 
 export const supportRouter = new Hono<Env>();
 
@@ -18,7 +19,22 @@ const CreatePublicMessageSchema = z.object({
 });
 
 // POST /v1/support/public-messages — anyone (unauthenticated)
+//
+// Rate-limited per IP: this writes a Firestore document and an admin
+// notification per call with no auth at all, so without a cap it was an open
+// tap into the database and the admin inbox.
+const PUBLIC_MESSAGES_PER_HOUR = 5;
+
 supportRouter.post('/public-messages', async (c) => {
+  const ip = clientIp((name) => c.req.header(name));
+  if (await isHourlyRateLimited('support-public', `ip:${ip}`, PUBLIC_MESSAGES_PER_HOUR)) {
+    throw new AppError(
+      429,
+      'Of mörg skilaboð hafa borist frá þér. Reyndu aftur eftir klukkustund.',
+      'RATE_LIMITED',
+    );
+  }
+
   const raw = await c.req.json();
   const parsed = CreatePublicMessageSchema.parse(raw);
 

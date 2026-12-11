@@ -6,7 +6,8 @@ import {
   updateAdvertiserProfile,
 } from '../services/advertisers.js';
 import { getAdvertiserStats } from '../services/advertiser-stats.js';
-import { getAiTips } from '../services/ai-advisor.js';
+import { getAiTips, getRuleBasedTips } from '../services/ai-advisor.js';
+import { checkGenerationRateLimit } from '../lib/rate-limit.js';
 import { getWallet } from '../services/wallet.js';
 import { AppError } from '../lib/errors.js';
 import { listCampaignsForAdvertiser } from '../services/campaigns.js';
@@ -81,7 +82,7 @@ advertisersRouter.get('/me/ai-tips', async (c) => {
   ]);
   const ctr = stats.impressions > 0 ? Math.min(100, (stats.clicks / stats.impressions) * 100) : 0;
   const activeCampaigns = campaigns.filter((camp) => camp.status === 'active').length;
-  const tips = await getAiTips({
+  const advisorContext = {
     impressions: stats.impressions,
     clicks: stats.clicks,
     ctr,
@@ -89,6 +90,11 @@ advertisersRouter.get('/me/ai-tips', async (c) => {
     balanceIsk: wallet?.balanceIsk ?? 0,
     activeCampaigns,
     totalCampaigns: campaigns.length,
-  });
+  };
+  // The dashboard asks for tips on every visit and each answer is a Gemini
+  // call. Over the daily cap (or when the limiter fails closed) the advertiser
+  // still gets tips — the free rule-based ones — instead of an error.
+  const { allowed } = await checkGenerationRateLimit('ai-tips', adv.id);
+  const tips = allowed ? await getAiTips(advisorContext) : getRuleBasedTips(advisorContext);
   return c.json({ tips });
 });

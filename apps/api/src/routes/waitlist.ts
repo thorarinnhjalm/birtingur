@@ -6,59 +6,14 @@ import { db } from '../lib/firebase.js';
 import { generateId } from '../lib/id.js';
 import { sendWaitlistWelcomeEmail } from '../services/mail.js';
 import { createNotification } from '../services/notifications.js';
-import { isRedisConfigured, getRedis } from '../lib/redis.js';
+import { isHourlyRateLimited } from '../lib/rate-limit.js';
 
 export const waitlistRoute = new Hono();
 
-// Simple in-memory fallback rate limiter for waitlist submissions
-const memoryRateMap = new Map<string, { count: number; expiresAt: number }>();
+const WAITLIST_LIMIT_PER_HOUR = 5; // per IP and per email
 
-async function isRateLimited(key: string): Promise<boolean> {
-  const limit = 5; // Max 5 waitlist submissions per hour per IP/Email
-  const windowMs = 60 * 60 * 1000;
-
-  if (isRedisConfigured()) {
-    try {
-      const redis = getRedis();
-      const redisKey = `ratelimit:waitlist:${key}`;
-      const count = await redis.incr(redisKey);
-      // Self-healing TTL: INCR+EXPIRE aren't atomic here (two HTTP calls on
-      // Upstash), so a failed EXPIRE after a successful INCR would leave a
-      // counter that never expires and 429s this key forever. Re-arm a
-      // missing TTL only on the deny path so the happy path stays at one
-      // round-trip.
-      if (count === 1) {
-        await redis.expire(redisKey, 3600);
-      } else if (count > limit && (await redis.ttl(redisKey)) < 0) {
-        await redis.expire(redisKey, 3600);
-      }
-      return count > limit;
-    } catch {
-      // Fallback to in-memory on Redis error
-    }
-  }
-
-  const now = Date.now();
-  // Bounded fallback map: evict expired entries first, then — if an
-  // attacker rotating fresh keys keeps it over the cap — drop oldest
-  // insertion-order entries so the map (and the sweep cost) stays bounded.
-  if (memoryRateMap.size > 10_000) {
-    for (const [k, v] of memoryRateMap) {
-      if (v.expiresAt < now) memoryRateMap.delete(k);
-    }
-    for (const k of memoryRateMap.keys()) {
-      if (memoryRateMap.size <= 10_000) break;
-      memoryRateMap.delete(k);
-    }
-  }
-  const entry = memoryRateMap.get(key);
-  if (!entry || entry.expiresAt < now) {
-    memoryRateMap.set(key, { count: 1, expiresAt: now + windowMs });
-    return false;
-  }
-
-  entry.count += 1;
-  return entry.count > limit;
+function isRateLimited(key: string): Promise<boolean> {
+  return isHourlyRateLimited('waitlist', key, WAITLIST_LIMIT_PER_HOUR);
 }
 
 // POST /v1/waitlist — Public signup endpoint (Rate-limited, Zod-validated, awaited Resend email)

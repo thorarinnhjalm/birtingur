@@ -43,9 +43,27 @@ export async function listNotifications(
   return snap.docs.map((d) => d.data() as Notification);
 }
 
-export async function markNotificationAsRead(id: string): Promise<void> {
-  const col = db.collection(COLLECTIONS.notifications);
-  await col.doc(id).update({ read: true });
+/**
+ * Marks one notification read, but only for its recipient: `userEmail` is the
+ * caller's (lower-cased) email, and the shared `'admin'` sentinel is matched
+ * only when `isAdmin`. Returns false when the notification does not exist OR
+ * belongs to someone else — callers answer 404 for both, so an id probe learns
+ * nothing. Before this check any signed-in caller could mark any notification
+ * read by id.
+ */
+export async function markNotificationAsRead(
+  id: string,
+  userEmail: string,
+  isAdmin: boolean,
+): Promise<boolean> {
+  const ref = db.collection(COLLECTIONS.notifications).doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) return false;
+  const owner = String(snap.data()?.userEmail ?? '').toLowerCase();
+  const mine = owner === userEmail.toLowerCase() || (owner === 'admin' && isAdmin);
+  if (!mine) return false;
+  await ref.update({ read: true });
+  return true;
 }
 
 export async function markAllNotificationsAsRead(
