@@ -52,7 +52,6 @@ describe('GET /v1/me', () => {
     const res = await get();
 
     expect(await res.json()).toEqual({ admin: false });
-    expect(await (await get()).text()).not.toContain('stjori@example.is');
   });
 
   it('honours a server-set admin claim', async () => {

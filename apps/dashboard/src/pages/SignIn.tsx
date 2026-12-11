@@ -83,7 +83,7 @@ export default function SignIn() {
   // Someone who signed up, closed the tab and came back is still signed in
   // but unverified; App.tsx sends them here. Pick up where they left off.
   // Firebase restores the session asynchronously, hence the auth context.
-  const { user: restoredUser } = useAuth();
+  const { user: restoredUser, refreshAdmin } = useAuth();
   useEffect(() => {
     if (restoredUser?.email && !restoredUser.emailVerified) {
       setEmail(restoredUser.email);
@@ -234,6 +234,9 @@ export default function SignIn() {
       if (auth.currentUser?.emailVerified) {
         // The cached ID token still says "unverified"; the API reads the token.
         await auth.currentUser.getIdToken(true);
+        // Verifying fires no auth-state event, so the admin flag (401 from
+        // the API until now) has to be asked for again.
+        await refreshAdmin?.();
         handleSuccessRedirect();
       } else {
         setError('Netfangið er ekki staðfest enn. Smelltu á hlekkinn í póstinum og reyndu aftur.');

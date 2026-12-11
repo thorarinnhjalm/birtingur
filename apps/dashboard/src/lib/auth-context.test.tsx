@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AuthProvider, useAuth } from './auth-context';
 
+type FakeUser = { email: string; getIdTokenResult: () => Promise<{ claims: object }> };
 const authState = vi.hoisted(() => ({
-  user: null as null | { email: string; getIdTokenResult: () => Promise<{ claims: object }> },
+  user: null as null | FakeUser,
+  emit: null as null | ((u: FakeUser | null) => void),
 }));
 const apiFetch = vi.hoisted(() => vi.fn());
 
@@ -11,6 +13,7 @@ vi.mock('./firebase', () => ({ auth: {} }));
 vi.mock('./api', () => ({ apiFetch }));
 vi.mock('firebase/auth', () => ({
   onAuthStateChanged: (_auth: unknown, cb: (u: unknown) => void) => {
+    authState.emit = cb;
     cb(authState.user);
     return () => {};
   },
@@ -18,8 +21,13 @@ vi.mock('firebase/auth', () => ({
 }));
 
 function Probe() {
-  const { admin, loading } = useAuth();
-  return <p>{loading ? 'hleð' : admin ? 'stjórnandi' : 'ekki stjórnandi'}</p>;
+  const { admin, loading, refreshAdmin } = useAuth();
+  return (
+    <>
+      <p>{loading ? 'hleð' : admin ? 'stjórnandi' : 'ekki stjórnandi'}</p>
+      <button onClick={() => void refreshAdmin()}>athuga aftur</button>
+    </>
+  );
 }
 
 const renderProbe = () =>
@@ -72,5 +80,46 @@ describe('AuthProvider admin flag', () => {
     renderProbe();
     await waitFor(() => expect(screen.getByText('ekki stjórnandi')).toBeTruthy());
     vi.unstubAllEnvs();
+  });
+
+  it('stops waiting for a hung lookup and renders as not admin', async () => {
+    vi.useFakeTimers();
+    try {
+      apiFetch.mockReturnValue(new Promise(() => {}));
+      renderProbe();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(screen.getByText('hleð')).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      expect(screen.getByText('ekki stjórnandi')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops an admin's late answer once they have signed out", async () => {
+    let answer: (v: { admin: boolean }) => void = () => {};
+    apiFetch.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    renderProbe();
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1));
+
+    await act(async () => authState.emit?.(null));
+    expect(screen.getByText('ekki stjórnandi')).toBeTruthy();
+
+    await act(async () => answer({ admin: true }));
+    expect(screen.getByText('ekki stjórnandi')).toBeTruthy();
+  });
+
+  it('asks again on refreshAdmin, e.g. after the email was verified', async () => {
+    apiFetch.mockRejectedValueOnce(new Error('401'));
+    renderProbe();
+    await waitFor(() => expect(screen.getByText('ekki stjórnandi')).toBeTruthy());
+
+    apiFetch.mockResolvedValue({ admin: true });
+    fireEvent.click(screen.getByText('athuga aftur'));
+    await waitFor(() => expect(screen.getByText('stjórnandi')).toBeTruthy());
   });
 });
