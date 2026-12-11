@@ -1,6 +1,7 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { URL } from 'node:url';
+import { Agent, type Dispatcher } from 'undici';
 
 /**
  * SSRF guard for `extractSiteContext`, which fetches an arbitrary,
@@ -13,6 +14,11 @@ import { URL } from 'node:url';
  *  - hostname must not be a literal loopback/private/link-local address
  *  - DNS resolution (all A/AAAA records) must not land on a private range
  *    either — blocks DNS-rebinding style bypasses of a hostname check
+ *  - the connection itself resolves through the same check (`guardedLookup`
+ *    on the dispatcher below), so the address that was validated is the
+ *    address that is dialled. Checking first and letting `fetch` resolve the
+ *    name a second time left a window in which a hostile DNS server could
+ *    answer "public" to the check and "private" to the connect
  *  - redirects are followed manually (max 3 hops), re-validating every hop
  *    the same way, so a public URL can't 302 into a private one
  */
@@ -171,6 +177,78 @@ function isPrivateIp(ip: string): boolean {
   return true; // not a recognizable IP — refuse rather than guess
 }
 
+type LookupCallback = (
+  err: Error | null,
+  address?: string | Array<{ address: string; family: number }>,
+  family?: number,
+) => void;
+
+/**
+ * A `lookup` for `net`/`tls.connect` (the shape of `dns.lookup`) that only
+ * ever hands back addresses the guard accepts. If ANY record for the name is
+ * private the whole lookup fails — a name that answers with a mix is treated
+ * as hostile rather than filtered, the same rule `assertSafeUrl` applies.
+ */
+function guardedLookup(
+  hostname: string,
+  options: { all?: boolean; family?: number | string } | number | undefined,
+  callback: LookupCallback,
+): void {
+  const wantsAll = typeof options === 'object' && options !== null && options.all === true;
+  lookup(hostname, { all: true, verbatim: true })
+    .then((records) => {
+      if (records.length === 0) {
+        throw new SsrfBlockedError(`Hostname did not resolve to any address: ${hostname}`);
+      }
+      for (const record of records) {
+        if (isPrivateIp(record.address)) {
+          throw new SsrfBlockedError(
+            `Hostname ${hostname} resolves to a disallowed address: ${record.address}`,
+          );
+        }
+      }
+      if (wantsAll) {
+        callback(
+          null,
+          records.map((r) => ({ address: r.address, family: r.family ?? isIP(r.address) })),
+        );
+        return;
+      }
+      // Single-address shape (only used when family auto-selection is off):
+      // honour the caller's family hint when a matching record exists.
+      const wanted = typeof options === 'object' && options !== null ? options.family : options;
+      const familyOf = (r: { address: string; family?: number }) => r.family ?? isIP(r.address);
+      const first =
+        (wanted === 4 || wanted === 6 ? records.find((r) => familyOf(r) === wanted) : undefined) ??
+        records[0]!;
+      callback(null, first.address, familyOf(first));
+    })
+    .catch((err: unknown) => {
+      callback(err instanceof Error ? err : new Error(String(err)));
+    });
+}
+
+/**
+ * Builds the dispatcher every guarded fetch goes through. `connect` is only a
+ * parameter so a test can point a hostname at a local TLS server; production
+ * uses the default below.
+ */
+function createGuardedDispatcher(connect: Record<string, unknown> = {}): Dispatcher {
+  return new Agent({
+    connect: { ...connect, lookup: (connect.lookup ?? guardedLookup) as never },
+    // One request per fetch, to hosts we will rarely see twice. `pipelining:
+    // 0` makes undici send `Connection: close`, so no socket — and no
+    // validated address — outlives its request.
+    pipelining: 0,
+  });
+}
+
+let sharedDispatcher: Dispatcher | undefined;
+function guardedDispatcher(): Dispatcher {
+  sharedDispatcher ??= createGuardedDispatcher();
+  return sharedDispatcher;
+}
+
 /** Validates scheme/port and resolves DNS, throwing SsrfBlockedError on any violation. */
 async function assertSafeUrl(url: URL): Promise<void> {
   if (url.protocol !== 'https:') {
@@ -255,8 +333,17 @@ async function ssrfGuardedFetchCore(
         redirect: 'manual',
         signal: globalThis.AbortSignal.timeout(FETCH_TIMEOUT_MS),
         headers: { 'User-Agent': 'BirtingurCreativeBot/1.0 (+https://www.birtingur.app)' },
-      });
+        // Not in the DOM `RequestInit` type; Node's fetch accepts it.
+        dispatcher: guardedDispatcher(),
+      } as RequestInit);
     } catch (err) {
+      // Node's fetch reports every connect failure as "fetch failed" and puts
+      // the reason on `cause` — including the guard's own refusal from
+      // `guardedLookup`.
+      // Only the guard's own refusal is passed on; other causes (TLS, connect
+      // errors) stay out of a message one route shows to the advertiser.
+      const cause = err instanceof Error ? err.cause : undefined;
+      if (cause instanceof SsrfBlockedError) throw cause;
       throw new SsrfBlockedError(
         `Failed to fetch landing page: ${err instanceof Error ? err.message : String(err)}`,
       );
@@ -267,7 +354,11 @@ async function ssrfGuardedFetchCore(
       if (!location) {
         throw new SsrfBlockedError('Redirect with no Location header');
       }
-      current = new URL(location, current);
+      try {
+        current = new URL(location, current);
+      } catch {
+        throw new SsrfBlockedError('Redirect to an invalid URL');
+      }
       continue;
     }
 
@@ -339,4 +430,4 @@ export async function ssrfGuardedFetchBinary(
 }
 
 // Exported for unit tests that need to exercise the guard directly without a network call.
-export const __testing__ = { assertSafeUrl, isPrivateIp };
+export const __testing__ = { assertSafeUrl, isPrivateIp, guardedLookup, createGuardedDispatcher };

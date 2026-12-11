@@ -21,6 +21,7 @@
     "@upstash/redis": "^1.31.0",
     "firebase-admin": "^12.1.0",
     "hono": "^4.4.0",
+    "undici": "^7.30.5",
     "zod": "^3.23.0"
   },
   "devDependencies": {
