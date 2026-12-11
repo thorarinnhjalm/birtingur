@@ -1784,7 +1784,10 @@ function AdminSupportMessages() {
                       {dateStr}
                     </p>
                   </div>
-                  <span className="material-symbols-outlined text-slate-400 text-lg">
+                  <span
+                    className="material-symbols-outlined text-slate-400 text-lg"
+                    aria-hidden="true"
+                  >
                     {isExpanded ? 'expand_less' : 'expand_more'}
                   </span>
                 </div>
@@ -2582,7 +2585,9 @@ function AdminSettings() {
         <div className="space-y-6">
           <Card className="p-6">
             <h3 className="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary text-lg">payments</span>
+              <span className="material-symbols-outlined text-primary text-lg" aria-hidden="true">
+                payments
+              </span>
               Þóknun og gjöld vettvangs
             </h3>
             <div className="space-y-4">
@@ -2601,7 +2606,9 @@ function AdminSettings() {
 
           <Card className="p-6">
             <h3 className="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary text-lg">category</span>
+              <span className="material-symbols-outlined text-primary text-lg" aria-hidden="true">
+                category
+              </span>
               Leyfilegir vefflokkar
             </h3>
             <p className="text-xs font-medium text-slate-500 mb-3">
@@ -2623,7 +2630,9 @@ function AdminSettings() {
 
           <Card className="p-6 bg-white text-slate-800 border border-slate-100">
             <h3 className="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary text-lg">refresh</span>
+              <span className="material-symbols-outlined text-primary text-lg" aria-hidden="true">
+                refresh
+              </span>
               Endurhlaða skyndiminni
             </h3>
             <p className="text-xs font-medium text-slate-500 mb-4 leading-relaxed">
@@ -2655,7 +2664,7 @@ function AdminSettings() {
           <Card className="p-6">
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary text-lg">
+                <span className="material-symbols-outlined text-primary text-lg" aria-hidden="true">
                   settings_suggest
                 </span>
                 Tengiprófanir bakenda (Diagnostics)

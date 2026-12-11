@@ -317,6 +317,8 @@ export default function CampaignDetail() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
           <button
+            type="button"
+            aria-label="Til baka í herferðir"
             onClick={() => navigate('/advertiser/campaigns')}
             className="p-2 hover:bg-slate-100 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer"
           >
@@ -599,6 +601,7 @@ export default function CampaignDetail() {
                   setCopiedScript(true);
                   setTimeout(() => setCopiedScript(false), 2000);
                 }}
+                aria-label={copiedScript ? 'Skrifta afrituð' : 'Afrita skriftu'}
                 className="px-3 py-2"
               >
                 {copiedScript ? <Check size={16} className="text-green-600" /> : <Copy size={16} />}
@@ -624,6 +627,7 @@ export default function CampaignDetail() {
                   setCopiedStats(true);
                   setTimeout(() => setCopiedStats(false), 2000);
                 }}
+                aria-label={copiedStats ? 'Kóði afritaður' : 'Afrita kóða tölfræðikassa'}
                 className="px-3 py-2"
               >
                 {copiedStats ? <Check size={16} className="text-green-600" /> : <Copy size={16} />}
@@ -957,6 +961,8 @@ export default function CampaignDetail() {
                 Breyta herferð: {campaign.name || campaign.id.substring(0, 8)}
               </h3>
               <button
+                type="button"
+                aria-label="Loka glugga"
                 onClick={() => setIsEditModalOpen(false)}
                 className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-700 transition cursor-pointer"
               >
@@ -1237,6 +1243,8 @@ export default function CampaignDetail() {
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">Framlengja herferð</h3>
               <button
+                type="button"
+                aria-label="Loka glugga"
                 onClick={() => setIsExtendModalOpen(false)}
                 className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-700 transition cursor-pointer"
               >

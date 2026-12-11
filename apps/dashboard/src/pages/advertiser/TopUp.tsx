@@ -5,6 +5,7 @@ import { useAdvertiser } from '@/hooks/useAdvertiser';
 import { useAuth } from '@/lib/auth-context';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Input } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
 import { EditorialH1 } from '@/components/ui/editorial';
@@ -41,6 +42,7 @@ export default function TopUp() {
 
   const [amount, setAmount] = useState(() => initialTopUpAmount(searchParams.get('amount')));
   const [error, setError] = useState<string | null>(null);
+  const [invoiceError, setInvoiceError] = useState<string | null>(null);
 
   async function submit() {
     setError(null);
@@ -88,9 +90,12 @@ export default function TopUp() {
     const totalLabel = isRefund ? 'Endurgreidd heildarupphæð:' : 'Greidd heildarupphæð:';
     const confirmsWhat = isRefund ? 'endurgreiðslu' : 'kortagreiðslu';
 
+    setInvoiceError(null);
     const invoiceWindow = window.open('', '_blank');
     if (!invoiceWindow) {
-      alert('Vinsamlegast leyfðu sprettiglugga (pop-ups) til að opna reikninginn.');
+      setInvoiceError(
+        'Vafrinn lokaði á gluggann með reikningnum. Leyfðu sprettiglugga fyrir birtingur.app og reyndu aftur.',
+      );
       return;
     }
 
@@ -566,6 +571,12 @@ export default function TopUp() {
         <p className="m-0 mt-1.5 mb-5 max-w-[56ch] text-sm leading-relaxed text-slate-500">
           Löglegur VSK-reikningur fylgir hverri áfyllingu á veskið.
         </p>
+
+        {invoiceError && (
+          <InlineAlert className="mb-4" onDismiss={() => setInvoiceError(null)}>
+            {invoiceError}
+          </InlineAlert>
+        )}
 
         {transactions.isLoading ? (
           <div className="py-8 text-center text-xs font-semibold text-slate-400">

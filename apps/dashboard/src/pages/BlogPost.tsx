@@ -5,9 +5,13 @@ import PublicFooter from '@/components/layout/PublicFooter';
 import { BLOG_POSTS } from '@/lib/blog-data';
 import { updateSEO } from '@/lib/seo';
 import { Clock, ArrowLeft, ArrowRight, Share2 } from 'lucide-react';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
+
+const COPY_MESSAGES = { copied: 'Tengill afritaður', failed: 'Ekki tókst að afrita tengilinn' };
 
 export default function BlogPost() {
   const { slug } = useParams<{ slug: string }>();
+  const { message: copyMessage, copy: copyLink } = useCopyFeedback(COPY_MESSAGES);
   const post = BLOG_POSTS.find((p) => p.slug === slug);
 
   useEffect(() => {
@@ -35,11 +39,8 @@ export default function BlogPost() {
           url: window.location.href,
         })
         .catch(() => {});
-    } else if (navigator.clipboard) {
-      navigator.clipboard
-        .writeText(window.location.href)
-        .then(() => alert('Tengill afritaður í klemmuspjald!'))
-        .catch(() => {});
+    } else {
+      void copyLink(window.location.href);
     }
   };
 
@@ -134,12 +135,17 @@ export default function BlogPost() {
           {/* Article Actions */}
           <div className="flex items-center justify-between pt-8 border-t border-slate-200 mt-12 mb-16">
             <button
+              type="button"
               onClick={handleShare}
               className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800 transition cursor-pointer bg-transparent border-0 p-0"
             >
               <Share2 className="w-3.5 h-3.5" />
               Deila grein
             </button>
+            {/* Live region: stays in the page (empty) so the message is announced when it appears. */}
+            <span role="status" className="text-xs font-semibold text-slate-600">
+              {copyMessage}
+            </span>
           </div>
 
           {/* Call To Action Box */}

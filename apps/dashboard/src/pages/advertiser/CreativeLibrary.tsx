@@ -433,11 +433,12 @@ export default function CreativeLibrary() {
                     alt="Auglýsingamynd"
                     className="h-full w-full object-contain"
                   />
-                  <div className="absolute inset-0 flex items-center justify-center bg-slate-900/60 opacity-0 transition-opacity group-hover:opacity-100">
+                  <div className="absolute inset-0 flex items-center justify-center bg-slate-900/60 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                     <a
                       href={c.clickUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      aria-label="Opna lendingarsíðu auglýsingar í nýjum flipa"
                       className="rounded-full bg-white p-2 text-slate-800 transition hover:text-primary"
                     >
                       <ExternalLink size={16} />

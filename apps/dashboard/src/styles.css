@@ -177,3 +177,44 @@ input[type='range'].custom-slider::-moz-range-thumb:hover {
 .animate-glow-blue {
   animation: animate-glow 6s ease-in-out infinite;
 }
+
+/* Native modal dialogs (components/ui/Modal.tsx). Both rules are needed:
+   without them, scrolling over the backdrop or past the end of the dialog
+   scrolls the page behind it. Never lock scrolling on html/body instead. */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.app-modal::backdrop {
+  background: rgb(15 23 42 / 0.6);
+  backdrop-filter: blur(8px);
+}
+
+dialog.app-modal {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+/* Skip link: first Tab stop on signed-in pages, visible only when focused. */
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  z-index: 100;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 600;
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  top: 1rem;
+}

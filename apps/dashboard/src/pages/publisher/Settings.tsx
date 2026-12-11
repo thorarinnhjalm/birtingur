@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { usePublisher } from '@/hooks/usePublisher';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/Input';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { apiFetch } from '@/lib/api';
@@ -30,6 +32,7 @@ export default function Settings() {
   const [widgetKey, setWidgetKey] = useState<string | null>(null);
   const [loadingKey, setLoadingKey] = useState(false);
   const [rotatingKey, setRotatingKey] = useState(false);
+  const [widgetKeyError, setWidgetKeyError] = useState<string | null>(null);
   const [copiedScript, setCopiedScript] = useState(false);
   const [copiedStats, setCopiedStats] = useState(false);
   const [copiedQueue, setCopiedQueue] = useState(false);
@@ -38,6 +41,8 @@ export default function Settings() {
   const [apiKeys, setApiKeys] = useState<any[]>([]);
   const [loadingKeys, setLoadingKeys] = useState(false);
   const [newKey, setNewKey] = useState<string | null>(null);
+  const [apiKeyError, setApiKeyError] = useState<string | null>(null);
+  const { confirm, confirmDialog } = useConfirm();
   const [generatingKey, setGeneratingKey] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
 
@@ -89,6 +94,7 @@ export default function Settings() {
   const handleGenerateKey = async () => {
     setGeneratingKey(true);
     setNewKey(null);
+    setApiKeyError(null);
     try {
       const res = await apiFetch<{ apiKey: string; apiKeyId: string }>('/v1/api-keys', {
         method: 'POST',
@@ -97,38 +103,40 @@ export default function Settings() {
       setNewKey(res.apiKey);
       fetchApiKeys();
     } catch (err: any) {
-      alert(err.message || 'Ekki tókst að búa til API lykil.');
+      setApiKeyError(err.message || 'Ekki tókst að búa til API lykil.');
     } finally {
       setGeneratingKey(false);
     }
   };
 
   const handleRevokeKey = async (id: string) => {
-    if (
-      !window.confirm(
-        'Ertu viss um að þú viljir afturkalla þennan API lykil? Þessi aðgerð er óafturkræf og öll kerfi eða fulltrúar sem nota hann munu hætta að virka strax.',
-      )
-    ) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Afturkalla API lykil?',
+      body: 'Þetta er óafturkræft. Öll kerfi og fulltrúar sem nota lykilinn hætta að virka strax.',
+      confirmLabel: 'Afturkalla lykil',
+      destructive: true,
+    });
+    if (!ok) return;
+    setApiKeyError(null);
     try {
       await apiFetch(`/v1/api-keys/${id}`, {
         method: 'DELETE',
       });
       fetchApiKeys();
     } catch (err: any) {
-      alert(err.message || 'Ekki tókst að afturkalla API lykil.');
+      setApiKeyError(err.message || 'Ekki tókst að afturkalla API lykil.');
     }
   };
 
   const handleRotateKey = async () => {
-    if (
-      !window.confirm(
-        'Ertu viss um að þú viljir endurnýja vefkassalykilinn? Eldri innfelldir kassar munu hætta að virka þar til nýi lykillinn er uppfærður á vefsíðunni þinni.',
-      )
-    ) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Endurnýja vefkassalykil?',
+      body: 'Innfelldir kassar með eldri lyklinum hætta að virka þar til þú setur nýja lykilinn inn á vefsíðuna þína.',
+      confirmLabel: 'Endurnýja lykil',
+      destructive: true,
+    });
+    if (!ok) return;
+    setWidgetKeyError(null);
     setRotatingKey(true);
     try {
       const res = await apiFetch<{ key: string }>(`/v1/publishers/me/widget-key/rotate`, {
@@ -137,7 +145,7 @@ export default function Settings() {
       setWidgetKey(res.key);
     } catch (err) {
       console.error('Error rotating key:', err);
-      alert('Ekki tókst að endurnýja lykil.');
+      setWidgetKeyError('Ekki tókst að endurnýja lykil. Eldri lykillinn gildir áfram.');
     } finally {
       setRotatingKey(false);
     }
@@ -423,6 +431,10 @@ export default function Settings() {
             </Button>
           </div>
 
+          {apiKeyError && (
+            <InlineAlert onDismiss={() => setApiKeyError(null)}>{apiKeyError}</InlineAlert>
+          )}
+
           {loadingKeys ? (
             <div className="text-slate-500 text-xs py-4 text-center">Hleð API lyklum...</div>
           ) : apiKeys.length === 0 ? (
@@ -488,7 +500,9 @@ export default function Settings() {
       <Card className="p-6 space-y-4">
         <div>
           <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary text-xl">smart_toy</span>
+            <span className="material-symbols-outlined text-primary text-xl" aria-hidden="true">
+              smart_toy
+            </span>
             <span>Gervigreindartenging (Model Context Protocol - MCP)</span>
           </h3>
           <p className="text-slate-500 text-sm font-medium mt-1">
@@ -535,6 +549,10 @@ export default function Settings() {
                 Nýr lykill
               </Button>
             </div>
+
+            {widgetKeyError && (
+              <InlineAlert onDismiss={() => setWidgetKeyError(null)}>{widgetKeyError}</InlineAlert>
+            )}
 
             {/* Script include */}
             <div className="space-y-2">
@@ -628,6 +646,7 @@ export default function Settings() {
           </div>
         </Card>
       )}
+      {confirmDialog}
     </div>
   );
 }
