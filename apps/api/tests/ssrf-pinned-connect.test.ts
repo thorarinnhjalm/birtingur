@@ -39,6 +39,14 @@ describe('guardedLookup (the lookup the socket uses)', () => {
     expect(await lookupAsPromise('example.com', {})).toEqual(PUBLIC[0]);
   });
 
+  it('honours a family hint in the single-address shape', async () => {
+    const v6 = { address: '2606:2800:220:1:248:1893:25c8:1946', family: 6 };
+    vi.mocked(lookup).mockResolvedValue([v6, ...PUBLIC] as never);
+
+    expect(await lookupAsPromise('example.com', { family: 4 } as never)).toEqual(PUBLIC[0]);
+    expect(await lookupAsPromise('example.com', { family: 6 } as never)).toEqual(v6);
+  });
+
   it('refuses a name that resolves to a private address', async () => {
     vi.mocked(lookup).mockResolvedValue(PRIVATE as never);
 
@@ -133,16 +141,6 @@ describe('the guarded fetch dials only what the guard resolved', () => {
     expect(hits).toBe(1);
   });
 
-  it('with the real guard, a name pointing at this machine never connects', async () => {
-    vi.mocked(lookup).mockResolvedValue(PRIVATE as never);
-    const dispatcher = createGuardedDispatcher({ rejectUnauthorized: false });
-
-    const attempt = fetch(`https://rebind.test:${port}/`, { dispatcher } as RequestInit);
-
-    await expect(attempt).rejects.toThrow();
-    expect(hits).toBe(0);
-  });
-
   it('refuses when DNS answers "public" to the check and "private" to the connect', async () => {
     // The rebinding sequence itself: first lookup (the pre-flight check)
     // sees a public address, every later one (the socket) sees loopback.
@@ -154,5 +152,6 @@ describe('the guarded fetch dials only what the guard resolved', () => {
       /disallowed address: 127\.0\.0\.1/,
     );
     expect(vi.mocked(lookup).mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(hits).toBe(0);
   });
 });

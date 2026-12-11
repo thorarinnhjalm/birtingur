@@ -214,8 +214,14 @@ function guardedLookup(
         );
         return;
       }
-      const first = records[0]!;
-      callback(null, first.address, first.family ?? isIP(first.address));
+      // Single-address shape (only used when family auto-selection is off):
+      // honour the caller's family hint when a matching record exists.
+      const wanted = typeof options === 'object' && options !== null ? options.family : options;
+      const familyOf = (r: { address: string; family?: number }) => r.family ?? isIP(r.address);
+      const first =
+        (wanted === 4 || wanted === 6 ? records.find((r) => familyOf(r) === wanted) : undefined) ??
+        records[0]!;
+      callback(null, first.address, familyOf(first));
     })
     .catch((err: unknown) => {
       callback(err instanceof Error ? err : new Error(String(err)));
@@ -230,12 +236,10 @@ function guardedLookup(
 function createGuardedDispatcher(connect: Record<string, unknown> = {}): Dispatcher {
   return new Agent({
     connect: { ...connect, lookup: (connect.lookup ?? guardedLookup) as never },
-    // One request per fetch, to hosts we will rarely see twice: keeping
-    // sockets around buys nothing and would keep a validated address alive
-    // past its lookup.
+    // One request per fetch, to hosts we will rarely see twice. `pipelining:
+    // 0` makes undici send `Connection: close`, so no socket — and no
+    // validated address — outlives its request.
     pipelining: 0,
-    keepAliveTimeout: 1,
-    keepAliveMaxTimeout: 1,
   });
 }
 
@@ -335,12 +339,13 @@ async function ssrfGuardedFetchCore(
     } catch (err) {
       // Node's fetch reports every connect failure as "fetch failed" and puts
       // the reason on `cause` — including the guard's own refusal from
-      // `guardedLookup`, which must not be flattened into a generic error.
+      // `guardedLookup`.
+      // Only the guard's own refusal is passed on; other causes (TLS, connect
+      // errors) stay out of a message one route shows to the advertiser.
       const cause = err instanceof Error ? err.cause : undefined;
-      const reason = cause instanceof Error ? cause.message : undefined;
-      const message = err instanceof Error ? err.message : String(err);
+      if (cause instanceof SsrfBlockedError) throw cause;
       throw new SsrfBlockedError(
-        `Failed to fetch landing page: ${reason ? `${message} (${reason})` : message}`,
+        `Failed to fetch landing page: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
 
@@ -349,7 +354,11 @@ async function ssrfGuardedFetchCore(
       if (!location) {
         throw new SsrfBlockedError('Redirect with no Location header');
       }
-      current = new URL(location, current);
+      try {
+        current = new URL(location, current);
+      } catch {
+        throw new SsrfBlockedError('Redirect to an invalid URL');
+      }
       continue;
     }
 
