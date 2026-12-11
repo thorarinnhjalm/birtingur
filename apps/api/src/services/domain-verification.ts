@@ -5,7 +5,11 @@ import type { Publisher } from '@ada/shared';
 import { AppError } from '../lib/errors.js';
 import { isRedisConfigured } from '../lib/redis.js';
 import { ssrfGuardedFetch } from './ai-creative/ssrf.js';
-import { newPendingDomainVerification, refreshPublisherSlotCaches } from './publishers.js';
+import {
+  findVerifiedHolder,
+  newPendingDomainVerification,
+  refreshPublisherSlotCaches,
+} from './publishers.js';
 
 /**
  * Domain verification: proof that the account which registered a domain
@@ -28,8 +32,9 @@ import { newPendingDomainVerification, refreshPublisherSlotCaches } from './publ
  *             who has already installed a slot.
  *
  * The token is not a secret: it proves something only when served by the
- * domain itself. Publishers created before this existed have no
- * `domainVerification` field and count as verified (`isDomainVerified`).
+ * domain itself. Publishers CREATED before this existed have no
+ * `domainVerification` field and are grandfathered; a missing field on a
+ * newer publisher means unverified (`isDomainVerified`).
  *
  * `embed` and `meta` need the element in the HTML the server sends. A slot
  * that a client-side framework renders after load is not in that HTML, which
@@ -64,39 +69,140 @@ interface StartTag {
   attrs: Map<string, string>;
 }
 
+/** Elements whose content is text, not markup, until their end tag. */
+const RAW_TEXT_ELEMENTS = new Set([
+  'script',
+  'style',
+  'textarea',
+  'title',
+  'xmp',
+  'iframe',
+  'noembed',
+  'noframes',
+  'noscript',
+  'template',
+  'plaintext',
+]);
+
+const isHtmlSpace = (ch: string | undefined) =>
+  ch === ' ' || ch === '\t' || ch === '\n' || ch === '\f' || ch === '\r';
+
+const isAsciiLetter = (ch: string | undefined) =>
+  ch !== undefined && ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'));
+
 /**
- * The start tags of the page's own markup, with their attributes parsed.
+ * The start tags of the page's own markup, with their attributes.
  *
  * Proof has to be an element the site's operator put there, so text that only
- * LOOKS like markup must not count: comments and the raw-text elements
- * (script, style, textarea, …) are dropped first, and attributes are read
- * one by one so a quoted value such as `title="… data-adplatform-slot='x'"`
- * is consumed as that attribute's value rather than matched inside it. A
- * visitor-supplied string shown on a front page (a comment, a search term
- * echoed into inline JSON) therefore proves nothing.
+ * LOOKS like markup must not count: a visitor-supplied string shown on a
+ * front page (a comment, a search term echoed into an attribute or into
+ * inline JSON) proves nothing. This is therefore a small tokenizer that walks
+ * the document once, in order, the way a browser does — a comment, a quoted
+ * attribute value and the content of script/style/textarea/… are each
+ * consumed whole, so nothing inside them is ever read as a tag. An earlier
+ * version stripped comments and raw-text elements with regexes BEFORE looking
+ * for tags; `<input value="<div data-adplatform-slot=x><xmp>">` then lost the
+ * rest of the document from inside the attribute value and the scan resumed
+ * in the middle of it. The regexes were also quadratic on `<a` followed by a
+ * long run of spaces, on a page the caller chooses.
+ *
+ * One pass, no backtracking: every step moves forward with indexOf or a
+ * character loop. A tag or quote left open at the end of the input is dropped.
  */
 function startTags(html: string): StartTag[] {
-  const markup = html
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
-    .replace(
-      /<(script|style|textarea|noscript|template|title|xmp|iframe)\b[\s\S]*?(?:<\/\1\s*>|$)/gi,
-      ' ',
-    );
   const tags: StartTag[] = [];
-  const tagRe = /<([a-zA-Z][a-zA-Z0-9-]*)((?:\s+(?:"[^"]*"|'[^']*'|[^<>"'])*)?)>/g;
-  const attrRe = /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-  let tag: RegExpExecArray | null;
-  while ((tag = tagRe.exec(markup)) !== null) {
-    const attrs = new Map<string, string>();
-    let attr: RegExpExecArray | null;
-    attrRe.lastIndex = 0;
-    const source = tag[2] ?? '';
-    while ((attr = attrRe.exec(source)) !== null) {
-      const name = attr[1]!.toLowerCase();
-      // First occurrence wins, as in browsers.
-      if (!attrs.has(name)) attrs.set(name, attr[2] ?? attr[3] ?? attr[4] ?? '');
+  const lower = html.toLowerCase();
+  const n = html.length;
+  let i = 0;
+
+  while (i < n) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) break;
+
+    if (html.startsWith('<!--', lt)) {
+      const end = html.indexOf('-->', lt + 4);
+      if (end === -1) break;
+      i = end + 3;
+      continue;
     }
-    tags.push({ name: tag[1]!.toLowerCase(), attrs });
+
+    const next = html[lt + 1];
+    if (!isAsciiLetter(next)) {
+      // End tag, doctype, CDATA, processing instruction: skip it whole.
+      if (next === '/' || next === '!' || next === '?') {
+        const gt = html.indexOf('>', lt + 1);
+        if (gt === -1) break;
+        i = gt + 1;
+      } else {
+        i = lt + 1; // a bare `<` in text
+      }
+      continue;
+    }
+
+    let j = lt + 1;
+    while (j < n && !isHtmlSpace(html[j]) && html[j] !== '/' && html[j] !== '>') j++;
+    const name = lower.slice(lt + 1, j);
+    const attrs = new Map<string, string>();
+    let selfClosing: boolean;
+
+    for (;;) {
+      selfClosing = false;
+      while (j < n && (isHtmlSpace(html[j]) || html[j] === '/')) {
+        selfClosing = html[j] === '/';
+        j++;
+      }
+      if (j >= n) return tags; // tag never closed
+      if (html[j] === '>') {
+        j++;
+        break;
+      }
+
+      // Attribute name. A leading `=` is part of the name, as in browsers.
+      let k = j + 1;
+      while (
+        k < n &&
+        !isHtmlSpace(html[k]) &&
+        html[k] !== '/' &&
+        html[k] !== '>' &&
+        html[k] !== '='
+      ) {
+        k++;
+      }
+      const attrName = lower.slice(j, k);
+      j = k;
+      while (j < n && isHtmlSpace(html[j])) j++;
+
+      let value = '';
+      if (html[j] === '=') {
+        j++;
+        while (j < n && isHtmlSpace(html[j])) j++;
+        const quote = html[j];
+        if (quote === '"' || quote === "'") {
+          const end = html.indexOf(quote, j + 1);
+          if (end === -1) return tags; // quote never closed
+          value = html.slice(j + 1, end);
+          j = end + 1;
+        } else {
+          // Unquoted: everything up to whitespace or `>`.
+          let e = j;
+          while (e < n && !isHtmlSpace(html[e]) && html[e] !== '>') e++;
+          value = html.slice(j, e);
+          j = e;
+        }
+      }
+      // First occurrence wins, as in browsers.
+      if (!attrs.has(attrName)) attrs.set(attrName, value);
+    }
+
+    tags.push({ name, attrs });
+    i = j;
+
+    // `<title/>` is how SVG writes an empty title; it has no content to skip.
+    if (RAW_TEXT_ELEMENTS.has(name) && !(selfClosing && name === 'title')) {
+      const end = lower.indexOf(`</${name}`, i);
+      if (end === -1) break;
+      i = end;
+    }
   }
   return tags;
 }
@@ -232,6 +338,15 @@ export async function verifyPublisherDomain(
 
   if (!found.method) {
     return { verified: false, unreachable: !found.reachable, publisher };
+  }
+
+  // One holder per domain. Several accounts may CLAIM a domain while none has
+  // proven it, but once one has, a second proof (the site could carry both a
+  // token and the other account's slot) does not make a second holder. Checked
+  // just before the commit rather than inside it: two accounts racing here
+  // both need control of the site, so this is tidiness, not a security gate.
+  if (await findVerifiedHolder(domain, publisherId)) {
+    throw new AppError(409, 'Lénið er þegar staðfest á öðrum aðgangi.', 'CONFLICT');
   }
 
   // Re-read inside a transaction: the domain may have been changed (new

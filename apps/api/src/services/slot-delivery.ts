@@ -313,7 +313,8 @@ function classify(input: {
 
   if (!isDomainVerified(publisher)) {
     const token = publisher.domainVerification?.token;
-    const call = `verify_domain með publisherId "${publisher.id}" (eða "Staðfesta lén" í stillingum útgefanda í stjórnborði Birtings)`;
+    const call = `verify_domain með publisherId "${publisher.id}"`;
+    const inDashboard = 'í stillingum útgefanda í stjórnborði Birtings';
     return {
       status: 'domain_unverified',
       summary: `Lénið ${publisher.domain} er óstaðfest, svo öll pláss þess birta ${fallback} og skila engum tekjum.`,
@@ -323,9 +324,11 @@ function classify(input: {
       nextSteps: token
         ? [
             `Gerðu eitt af þrennu: (a) vistaðu skrána https://${publisher.domain}/.well-known/birtingur-verification.txt með innihaldinu ${token} og engu öðru, (b) bættu <meta name="birtingur-site-verification" content="${token}"> í <head> á forsíðunni, eða (c) hafðu plássið (<div data-adplatform-slot="…">) í HTML-kóða forsíðunnar eins og þjónninn sendir hann. Leið (c) virkar ekki ef plássið er teiknað í vafranum eftir á, t.d. með React-einingunni; notaðu þá (a) eða (b).`,
-            `Kallaðu svo á ${call}.`,
+            `Kallaðu svo á ${call}, eða smelltu á "Staðfesta lén" ${inDashboard}.`,
           ]
-        : [`Kallaðu á ${call} til að fá staðfestingarkóða fyrir lénið.`],
+        : [
+            `Kallaðu á ${call}, eða smelltu á "Sækja staðfestingarkóða" ${inDashboard}, til að fá staðfestingarkóða fyrir lénið.`,
+          ],
     };
   }
 

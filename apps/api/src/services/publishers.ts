@@ -162,6 +162,24 @@ export async function getPublisherByDomain(domain: string): Promise<Publisher | 
  * twice either way. Domains stored before 2026-12 may be mixed-case and are
  * not found by this lookup until they are backfilled.
  */
+/** Another publisher that has already PROVEN control of this domain, if any. */
+export async function findVerifiedHolder(
+  domain: string,
+  exceptPublisherId: string,
+): Promise<Publisher | null> {
+  const bare = domain.toLowerCase().replace(/^www\./, '');
+  const snapshot = await db
+    .collection(COLLECTIONS.publishers)
+    .where('domain', 'in', [bare, `www.${bare}`])
+    .withConverter(publisherConverter)
+    .get();
+  return (
+    snapshot.docs
+      .map((d) => d.data())
+      .find((holder) => holder.id !== exceptPublisherId && isDomainVerified(holder)) ?? null
+  );
+}
+
 export async function isDomainUnavailable(
   domain: string,
   claimant: { ownerEmail: string; exceptPublisherId?: string },
@@ -325,14 +343,17 @@ export async function updatePublisherStatus(
     .collection(COLLECTIONS.publishers)
     .doc(publisherId)
     .withConverter(publisherConverter);
-  const doc = await pubRef.get();
-  if (!doc.exists) {
-    throw new AppError(404, `Publisher with ID ${publisherId} not found`, 'NOT_FOUND');
-  }
-
-  const current = doc.data()!;
-  const updated = PublisherSchema.parse({ ...current, status });
-  await pubRef.set(updated);
+  // In a transaction, like updatePublisher: a domain verification committing
+  // between a plain read and write would be overwritten.
+  const updated = await db.runTransaction(async (tx) => {
+    const current = (await tx.get(pubRef)).data();
+    if (!current) {
+      throw new AppError(404, `Publisher with ID ${publisherId} not found`, 'NOT_FOUND');
+    }
+    const next = PublisherSchema.parse({ ...current, status });
+    tx.set(pubRef, next);
+    return next;
+  });
 
   // Invalidate slot cache for all slots owned by this publisher
   await refreshPublisherSlotCaches(publisherId);

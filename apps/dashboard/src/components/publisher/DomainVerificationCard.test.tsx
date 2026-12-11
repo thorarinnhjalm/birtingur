@@ -129,7 +129,7 @@ describe('DomainVerificationCard', () => {
 
   it('explains a miss, and tells an unreachable site apart from missing proof', async () => {
     apiFetch.mockResolvedValueOnce({ verified: false, unreachable: false, publisher: publisher() });
-    const { invalidate } = renderCard(publisher());
+    renderCard(publisher());
 
     fireEvent.click(screen.getByRole('button', { name: 'Staðfesta lén' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/fundum hvorki skrá/);

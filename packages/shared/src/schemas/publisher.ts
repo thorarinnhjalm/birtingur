@@ -48,8 +48,14 @@ export type PublisherStatus = z.infer<typeof PublisherStatusSchema>;
 /**
  * Publishers created before this moment predate domain verification and are
  * grandfathered: nothing changed for sites that were already serving.
+ *
+ * It has to be LATER than the production deploy of the code that first writes
+ * `domainVerification`: a publisher registered by the old code after this
+ * moment has no field and would lose its campaigns when the new code ships.
+ * Erring late is cheap (new code writes the field on every registration);
+ * erring early is not. If the deploy slips past this date, move it.
  */
-export const DOMAIN_VERIFICATION_REQUIRED_FROM = new Date('2026-12-12T00:00:00.000Z');
+export const DOMAIN_VERIFICATION_REQUIRED_FROM = new Date('2026-12-15T00:00:00.000Z');
 
 /**
  * Proof that the account controls the domain it registered. `pending` means no

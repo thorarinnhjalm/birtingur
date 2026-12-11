@@ -31,7 +31,8 @@ async function writePublisher(overrides: Partial<Publisher> = {}): Promise<Publi
       accountName: 'Matarbloggið ehf',
     },
     contentPolicy: { blockedCategories: [] },
-    createdAt: new Date(),
+    // Before the domain-verification cutoff: grandfathered (isDomainVerified).
+    createdAt: new Date('2026-01-01T00:00:00Z'),
     ...overrides,
   } as Publisher;
   await db

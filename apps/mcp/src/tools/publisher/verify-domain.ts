@@ -30,7 +30,7 @@ export function registerVerifyDomain(server: McpServer, apiKey: string) {
     {
       title: 'Staðfesta lén',
       description:
-        'Biður Birting um að sækja vefinn og athuga hvort þar sé sönnun þess að þessi aðgangur ráði yfir léninu: skráin /.well-known/birtingur-verification.txt, <meta name="birtingur-site-verification"> merki í <head> á forsíðunni, eða auglýsingapláss frá þessum útgefanda í HTML-kóða forsíðunnar. Pláss birta engar auglýsingar frá auglýsendum fyrr en lénið er staðfest. check_slot_delivery sýnir stöðuna (domain_unverified) og staðfestingarkóðann. Skilar verified: true/false; unreachable: true þýðir að vefurinn svaraði ekki á https.',
+        'Biður Birting um að sækja vefinn og athuga hvort þar sé sönnun þess að þessi aðgangur ráði yfir léninu: skráin /.well-known/birtingur-verification.txt, <meta name="birtingur-site-verification"> merki í <head> á forsíðunni, eða auglýsingapláss frá þessum útgefanda í HTML-kóða forsíðunnar. Pláss birta engar auglýsingar frá auglýsendum fyrr en lénið er staðfest. check_slot_delivery sýnir stöðuna (domain_unverified) og staðfestingarkóðann. Ef vefurinn á engan staðfestingarkóða enn býr fyrsta kallið hann til og skilar honum í domainVerification.token án þess að athuga vefinn. Skilar verified: true/false; unreachable: true þýðir að vefurinn svaraði ekki á https.',
       inputSchema: Input.shape,
     },
     async ({ publisherId }) => {

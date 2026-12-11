@@ -27,6 +27,8 @@ async function seed() {
     categories: ['matur'],
     status: 'active',
     createdAt: now,
+    // Demo data serves campaigns out of the box (see isDomainVerified).
+    domainVerification: { status: 'verified', token: 'birtingur-seeded-demo-publisher' },
   });
   console.log('✔ Seeded Publisher: pub_demo_id');
 

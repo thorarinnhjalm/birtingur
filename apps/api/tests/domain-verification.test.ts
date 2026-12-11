@@ -218,6 +218,20 @@ describe('an unproven claim does not lock the domain', () => {
     }
   });
 
+  it('does not make a second holder when the site carries a second proof', async () => {
+    const first = await makePublisher(owner.email, 'tveir-um-len.is');
+    const second = await makePublisher(other.email, 'tveir-um-len.is');
+    const { fetcher } = site({
+      [`https://tveir-um-len.is${VERIFICATION_FILE_PATH}`]: first.domainVerification!.token,
+      'https://tveir-um-len.is': `<head><meta name="birtingur-site-verification" content="${second.domainVerification!.token}"></head>`,
+    });
+    expect((await verifyPublisherDomain(first.id, fetcher)).verified).toBe(true);
+    await expect(verifyPublisherDomain(second.id, fetcher)).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    expect((await getPublisherById(second.id))?.domainVerification?.status).toBe('pending');
+  });
+
   it('refuses the same account registering one domain twice', async () => {
     await makePublisher(owner.email, 'tvisvar.is');
     const again = await app.request('/v1/publishers', {
@@ -618,5 +632,65 @@ describe('markup matchers', () => {
     expect(htmlHasVerificationMeta(`<html><head></head><body>${meta}</body></html>`, token)).toBe(
       false,
     );
+  });
+
+  it('is not fooled by markup-looking text inside an attribute value', () => {
+    // Each of these is ONE inert element in a browser. A scanner that strips
+    // comments or raw-text elements before tokenizing loses its place inside
+    // the quoted value and reads the rest as a tag.
+    const slot = 'slot_abc';
+    const embeds = [
+      `<input name="q" value="<div data-adplatform-slot=${slot}><xmp>"><p>x</p>`,
+      `<img alt="<div data-adplatform-slot=${slot}><!--"><p>x</p>`,
+      `<a title="<div data-adplatform-slot=${slot}><title>" href="/">x</a>`,
+      `<svg:image title="<b data-adplatform-slot=${slot}>"></svg:image>`,
+      `<my_el title="<b data-adplatform-slot=${slot}>"></my_el>`,
+      `<a href=/s?q==data-adplatform-slot=${slot}>x</a>`,
+      `<a title=foo\u00a0data-adplatform-slot=${slot}>x</a>`,
+      `<noembed><div data-adplatform-slot="${slot}"></div></noembed>`,
+      `<div data-adplatform-slot="${slot}"`, // tag never closed
+    ];
+    for (const html of embeds) expect(htmlHasSlotEmbed(html, [slot]), html).toBe(false);
+
+    expect(
+      htmlHasVerificationMeta(
+        `<head><meta property="og:description" content="<meta name=birtingur-site-verification content=${token}><xmp>"></head>`,
+        token,
+      ),
+    ).toBe(false);
+  });
+
+  it('still finds a real embed after awkward but legitimate markup', () => {
+    const embed = '<div data-adplatform-slot="slot_abc"></div>';
+    const pages = [
+      `<script>var s="<!--";</script>${embed}`,
+      `<title-bar>x</title-bar>${embed}`,
+      `<svg><title/></svg>${embed}`,
+      `<style>a > b { color: red }</style>${embed}`,
+      `<p>1 < 2 and 3 > 2</p>${embed}`,
+      `<DIV\n  class="a"\n  DATA-ADPLATFORM-SLOT='slot_abc'\n/>`,
+      `<a title="a > b">x</a>${embed}`,
+    ];
+    for (const html of pages) expect(htmlHasSlotEmbed(html, ['slot_abc']), html).toBe(true);
+  });
+
+  it('reads a hostile half-megabyte page in linear time', () => {
+    const hostile = [
+      '<a ' + ' '.repeat(500_000),
+      ('<a' + ' '.repeat(30_000)).repeat(17),
+      '<a\n'.repeat(170_000),
+      '<!--'.repeat(125_000),
+      '<script'.repeat(70_000),
+      '<a "'.repeat(125_000),
+      '<'.repeat(500_000),
+      `<a x="'" y='"' `.repeat(35_000),
+    ];
+    const started = Date.now();
+    for (const html of hostile) {
+      htmlHasSlotEmbed(html, ['slot_abc']);
+      htmlHasVerificationMeta(html, token);
+    }
+    // The regex version needed minutes for the first of these alone.
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 });

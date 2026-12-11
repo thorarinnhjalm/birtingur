@@ -17,7 +17,8 @@ import {
   revokeWidgetKey,
 } from '../services/widget-keys.js';
 import { listPublisherPayouts, getUnpaidBasisIsk } from '../services/payouts.js';
-import { MIN_PAYOUT_ISK } from '@ada/shared';
+import { MIN_PAYOUT_ISK, isDomainVerified } from '@ada/shared';
+import { createHash } from 'node:crypto';
 import { checkGenerationRateLimit } from '../lib/rate-limit.js';
 import { verifyPublisherDomain } from '../services/domain-verification.js';
 
@@ -57,7 +58,7 @@ publishersRouter.get('/stats', async (c) => {
 
 publishersRouter.post('/', async (c) => {
   const user = c.get('user');
-  const body = await c.req.json();
+  const body = (await c.req.json().catch(() => null)) ?? {};
 
   if (!body.domain || typeof body.domain !== 'string') {
     throw new AppError(400, 'Domain is required', 'BAD_REQUEST');
@@ -185,8 +186,22 @@ publishersRouter.post('/me/verify-domain', async (c) => {
     target = match;
   }
 
-  const { allowed } = await checkGenerationRateLimit('verify-domain', target.id);
-  if (!allowed) {
+  // Nothing to fetch for a site that is already verified: answer without
+  // spending allowance.
+  if (isDomainVerified(target)) {
+    return c.json(await verifyPublisherDomain(target.id));
+  }
+
+  // Two buckets. Per site, so no credential of the account gets a fresh
+  // allowance for it; and per account, because an account can register any
+  // number of sites and each would otherwise bring 30 more fetches of a host
+  // of its choosing. The account key is a hash: no email addresses in Redis.
+  const ownerKey = `owner:${createHash('sha256').update(user.email.toLowerCase()).digest('hex').slice(0, 32)}`;
+  const perSite = await checkGenerationRateLimit('verify-domain', target.id);
+  const perOwner = perSite.allowed
+    ? await checkGenerationRateLimit('verify-domain-owner', ownerKey)
+    : perSite;
+  if (!perSite.allowed || !perOwner.allowed) {
     throw new AppError(
       429,
       'Hámarksfjöldi staðfestingartilrauna á dag er náður. Reyndu aftur á morgun.',
