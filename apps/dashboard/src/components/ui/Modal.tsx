@@ -31,6 +31,10 @@ export function Modal({
   const titleId = useId();
   // Where the pointer went down, for the click-outside fallback below.
   const pressedOutside = useRef(false);
+  // Browsers fire `close` as a queued task, after dialog.close() returns. When
+  // the parent closes us and reopens in the same tick (two confirms in a row),
+  // that late event would otherwise look like the user dismissing the new one.
+  const ignoreNextClose = useRef(false);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -39,6 +43,7 @@ export function Modal({
       dialog.showModal();
       initialFocusRef?.current?.focus();
     } else if (!open && dialog.open) {
+      ignoreNextClose.current = true;
       dialog.close();
     }
   }, [open, initialFocusRef]);
@@ -60,12 +65,16 @@ export function Modal({
       aria-labelledby={titleId}
       {...({ closedby: 'any' } as Record<string, string>)}
       onClose={() => {
+        if (ignoreNextClose.current) {
+          ignoreNextClose.current = false;
+          return;
+        }
         if (open) onClose();
       }}
       onPointerDown={
         needsLightDismissFallback
           ? (e) => {
-              pressedOutside.current = isOutside(e);
+              pressedOutside.current = e.button === 0 && isOutside(e);
             }
           : undefined
       }
@@ -78,7 +87,7 @@ export function Modal({
           : undefined
       }
       className={clsx(
-        'app-modal m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-slate-100 bg-white p-6 text-slate-800 shadow-2xl',
+        'app-modal m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-slate-100 bg-white p-6 text-slate-800 shadow-2xl backdrop:bg-slate-900/60 backdrop:backdrop-blur-md',
         className,
       )}
     >

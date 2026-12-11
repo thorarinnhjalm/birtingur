@@ -72,6 +72,32 @@ describe('ErrorBoundary', () => {
     expect(screen.getByText('síða b')).toBeTruthy();
   });
 
+  it('shows the error for the new page when the page navigated to is broken too', () => {
+    shouldThrow = new Error('boom');
+    const { rerender } = render(
+      <ErrorBoundary resetKey="/a">
+        <Page name="a" />
+      </ErrorBoundary>,
+    );
+    rerender(
+      <ErrorBoundary resetKey="/b">
+        <Page name="b" />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByRole('alert').textContent).toContain('Eitthvað fór úrskeiðis');
+  });
+
+  it('inside the app shell it leaves out the link away from the app', () => {
+    shouldThrow = new Error('boom');
+    render(
+      <ErrorBoundary inline resetKey="/a">
+        <Page name="a" />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByRole('button', { name: 'Reyna aftur' })).toBeTruthy();
+    expect(screen.queryByText('Fara á forsíðu')).toBeNull();
+  });
+
   it('asks for a reload, not a retry, when a page chunk from an old deploy is gone', () => {
     shouldThrow = new TypeError('Failed to fetch dynamically imported module: /assets/Dash-abc.js');
     render(

@@ -76,8 +76,9 @@ describe('useConfirm', () => {
     render(<Harness onResult={onResult} />);
     fireEvent.click(screen.getByText('opna'));
     await act(async () => {
-      // What the browser does for Esc: closes the dialog and fires `close`.
+      // What the browser does for Esc: closes the dialog, then fires `close` as a task.
       document.querySelector('dialog')!.close();
+      await new Promise((r) => setTimeout(r, 0));
     });
     expect(onResult).toHaveBeenCalledTimes(1);
     expect(onResult).toHaveBeenCalledWith(false);
@@ -95,6 +96,38 @@ describe('useConfirm', () => {
       fireEvent.click(screen.getByText('Afturkalla lykil'));
     });
     expect(onResult.mock.calls).toEqual([[false], [true]]);
+  });
+});
+
+function Chained({ onDone }: { onDone: (answers: boolean[]) => void }) {
+  const { confirm, confirmDialog } = useConfirm();
+  const ask = (title: string) => confirm({ title, body: '', confirmLabel: `Já, ${title}` });
+  return (
+    <>
+      <button type="button" onClick={async () => onDone([await ask('fyrri'), await ask('seinni')])}>
+        opna
+      </button>
+      {confirmDialog}
+    </>
+  );
+}
+
+describe('useConfirm, two questions in a row', () => {
+  it('does not let the first dialog closing cancel the second', async () => {
+    const onDone = vi.fn();
+    render(<Chained onDone={onDone} />);
+    fireEvent.click(screen.getByText('opna'));
+    await act(async () => {
+      fireEvent.click(screen.getByText('Já, fyrri'));
+      // Let the first dialog's queued `close` event arrive while the second is open.
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(onDone).not.toHaveBeenCalled();
+    expect(document.querySelector('dialog')!.hasAttribute('open')).toBe(true);
+    await act(async () => {
+      fireEvent.click(screen.getByText('Já, seinni'));
+    });
+    expect(onDone).toHaveBeenCalledWith([true, true]);
   });
 });
 

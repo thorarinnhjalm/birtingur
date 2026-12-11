@@ -22,7 +22,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       ref={ref}
       disabled={disabled || loading}
       className={clsx(
-        'inline-flex items-center justify-center px-5 py-3 rounded-lg font-semibold transition-all duration-200 active:scale-98 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:scale-100 disabled:pointer-events-none text-sm',
+        'inline-flex items-center justify-center px-5 py-3 rounded-lg font-semibold transition-[background-color,box-shadow,scale] duration-200 ease-out active:scale-98 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:scale-100 disabled:pointer-events-none text-sm',
         styles[variant],
         className,
       )}

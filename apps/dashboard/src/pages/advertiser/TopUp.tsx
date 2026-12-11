@@ -573,9 +573,12 @@ export default function TopUp() {
         </p>
 
         {invoiceError && (
-          <InlineAlert className="mb-4" onDismiss={() => setInvoiceError(null)}>
-            {invoiceError}
-          </InlineAlert>
+          // The table can be long; bring the message to the user, who clicked a row below it.
+          <div ref={(el) => el?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })}>
+            <InlineAlert className="mb-4" onDismiss={() => setInvoiceError(null)}>
+              {invoiceError}
+            </InlineAlert>
+          </div>
         )}
 
         {transactions.isLoading ? (

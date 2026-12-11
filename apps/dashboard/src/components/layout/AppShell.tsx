@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Sidebar, type SidebarItem } from './Sidebar';
 import { TopBar } from './TopBar';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, ApiError } from '@/lib/api';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Modal } from '@/components/ui/Modal';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 
@@ -65,8 +66,10 @@ export function AppShell({
       setContactSubject('');
       setContactBody('');
     } catch (err) {
+      // Only a message our own API wrote is fit to show. A network failure
+      // surfaces as the browser's English "Failed to fetch".
       setContactError(
-        err instanceof Error && err.message
+        err instanceof ApiError && err.status >= 400 && err.status < 500 && err.message
           ? err.message
           : 'Ekki tókst að senda skilaboðin. Reyndu aftur eftir smástund.',
       );
@@ -89,6 +92,7 @@ export function AppShell({
           setIsHelpOpen(true);
           setShowContactForm(false);
           setContactSent(false);
+          setContactError(null);
         }}
       />
       <div className="flex-1 flex flex-col min-w-0 pl-0 md:pl-[280px]">
@@ -98,7 +102,13 @@ export function AppShell({
           tabIndex={-1}
           className="flex-1 outline-none p-4 md:p-margin-desktop space-y-gutter max-w-7xl w-full mx-auto flex flex-col justify-between"
         >
-          <div className="flex-1">{children}</div>
+          <div className="flex-1">
+            {/* A page that fails to render keeps the sidebar and top bar, so
+                the rest of the app stays one click away. */}
+            <ErrorBoundary inline resetKey={location.pathname}>
+              {children}
+            </ErrorBoundary>
+          </div>
           {/* Help link — triggers contact/help modal */}
           <div className="text-center py-4 mt-8">
             <button
@@ -107,6 +117,7 @@ export function AppShell({
                 setIsHelpOpen(true);
                 setShowContactForm(true);
                 setContactSent(false);
+                setContactError(null);
               }}
               className="text-secondary text-label-md font-semibold hover:text-primary transition-colors inline-flex items-center gap-2 cursor-pointer bg-transparent border-none"
             >
@@ -219,7 +230,10 @@ export function AppShell({
             <div className="flex gap-3 justify-end pt-2">
               <button
                 type="button"
-                onClick={() => setShowContactForm(false)}
+                onClick={() => {
+                  setShowContactForm(false);
+                  setContactError(null);
+                }}
                 className="text-sm text-slate-500 hover:text-slate-700 font-semibold px-3 py-2 cursor-pointer border-none bg-transparent"
               >
                 Til baka

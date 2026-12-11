@@ -145,7 +145,9 @@ export default function Settings() {
       setWidgetKey(res.key);
     } catch (err) {
       console.error('Error rotating key:', err);
-      setWidgetKeyError('Ekki tókst að endurnýja lykil. Eldri lykillinn gildir áfram.');
+      setWidgetKeyError(
+        'Ekki tókst að staðfesta endurnýjun. Endurhladdu síðuna til að sjá gildandi lykil.',
+      );
     } finally {
       setRotatingKey(false);
     }

@@ -219,7 +219,11 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
           <button
             onClick={() => setIsDropdownOpen(!isDropdownOpen)}
             className="p-2 rounded-full hover:bg-secondary-container transition-all relative cursor-pointer flex items-center justify-center"
-            aria-label={unreadCount > 0 ? `Tilkynningar, ${unreadCount} ólesnar` : 'Tilkynningar'}
+            aria-label={
+              unreadCount > 0
+                ? `Tilkynningar, ${unreadCount} ${unreadCount % 10 === 1 && unreadCount % 100 !== 11 ? 'ólesin' : 'ólesnar'}`
+                : 'Tilkynningar'
+            }
             aria-expanded={isDropdownOpen}
           >
             <span className="material-symbols-outlined text-secondary" aria-hidden="true">

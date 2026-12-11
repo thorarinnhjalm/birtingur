@@ -19,7 +19,8 @@ export function installDialogPolyfill() {
     proto.close = function close(this: HTMLDialogElement) {
       if (!this.hasAttribute('open')) return;
       this.removeAttribute('open');
-      this.dispatchEvent(new window.Event('close'));
+      // Queued, as in browsers: the event arrives after close() has returned.
+      setTimeout(() => this.dispatchEvent(new window.Event('close')), 0);
     };
   }
 }

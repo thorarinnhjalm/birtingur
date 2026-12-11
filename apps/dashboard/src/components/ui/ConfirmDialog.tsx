@@ -59,34 +59,34 @@ export function ConfirmDialog({
  *   return <>{...}{confirmDialog}</>;
  */
 export function useConfirm() {
-  const [pending, setPending] = useState<
-    (ConfirmOptions & { resolve: (ok: boolean) => void }) | null
-  >(null);
-  // Keep the last options while the dialog is closed so it never flashes empty.
-  const last = useRef<ConfirmOptions>({ title: '', body: '', confirmLabel: '' });
-  if (pending) last.current = pending;
+  const [options, setOptions] = useState<ConfirmOptions | null>(null);
+  const resolver = useRef<((ok: boolean) => void) | null>(null);
+
+  const settle = useCallback((ok: boolean) => {
+    resolver.current?.(ok);
+    resolver.current = null;
+    setOptions(null);
+  }, []);
 
   const confirm = useCallback(
-    (options: ConfirmOptions) =>
+    (next: ConfirmOptions) =>
       new Promise<boolean>((resolve) => {
-        setPending((current) => {
-          // A second request while one is open cancels the first.
-          current?.resolve(false);
-          return { ...options, resolve };
-        });
+        // A second request while one is open cancels the first.
+        resolver.current?.(false);
+        resolver.current = resolve;
+        setOptions(next);
       }),
     [],
   );
 
-  const settle = (ok: boolean) => {
-    pending?.resolve(ok);
-    setPending(null);
-  };
-
   const confirmDialog = (
     <ConfirmDialog
-      {...last.current}
-      open={pending !== null}
+      title={options?.title ?? ''}
+      body={options?.body ?? ''}
+      confirmLabel={options?.confirmLabel ?? ''}
+      cancelLabel={options?.cancelLabel}
+      destructive={options?.destructive}
+      open={options !== null}
       onConfirm={() => settle(true)}
       onCancel={() => settle(false)}
     />

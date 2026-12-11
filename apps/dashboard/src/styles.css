@@ -190,11 +190,6 @@ dialog::backdrop {
   overscroll-behavior: contain;
 }
 
-dialog.app-modal::backdrop {
-  background: rgb(15 23 42 / 0.6);
-  backdrop-filter: blur(8px);
-}
-
 dialog.app-modal {
   max-height: calc(100dvh - 2rem);
   overflow-y: auto;
