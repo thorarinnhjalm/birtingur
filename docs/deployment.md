@@ -66,16 +66,15 @@ Stilla þarf eftirfarandi breytur í hýsingarstjórnborðunum:
 
 Þessar breytur þarf að stilla við byggingu (build) á framendanum:
 
-| Heiti breytu                        | Lýsing                             | Dæmi / Uppruni                              |
-| :---------------------------------- | :--------------------------------- | :------------------------------------------ |
-| `VITE_API_BASE`                     | Slóðin á virka bakendann þinn      | `https://birtingur-api.vercel.app`          |
-| `VITE_ADMIN_EMAILS`                 | Kommu-skiptur listi af stjórnendum | `migg@birtingur.is,migg@markadssetning.is`  |
-| `VITE_FIREBASE_API_KEY`             | Veflykill Firebase                 | Sækja í Firebase Project Settings (Web App) |
-| `VITE_FIREBASE_AUTH_DOMAIN`         | Firebase Auth Domain               | `markadssetning-62019.firebaseapp.com`      |
-| `VITE_FIREBASE_PROJECT_ID`          | Firebase Project ID                | `markadssetning-62019`                      |
-| `VITE_FIREBASE_STORAGE_BUCKET`      | Firebase Storage Bucket            | `markadssetning-62019.firebasestorage.app`  |
-| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Firebase Sender ID                 | `732844415134`                              |
-| `VITE_FIREBASE_APP_ID`              | Firebase App ID                    | `1:732844415134:web:...`                    |
+| Heiti breytu                        | Lýsing                        | Dæmi / Uppruni                              |
+| :---------------------------------- | :---------------------------- | :------------------------------------------ |
+| `VITE_API_BASE`                     | Slóðin á virka bakendann þinn | `https://birtingur-api.vercel.app`          |
+| `VITE_FIREBASE_API_KEY`             | Veflykill Firebase            | Sækja í Firebase Project Settings (Web App) |
+| `VITE_FIREBASE_AUTH_DOMAIN`         | Firebase Auth Domain          | `markadssetning-62019.firebaseapp.com`      |
+| `VITE_FIREBASE_PROJECT_ID`          | Firebase Project ID           | `markadssetning-62019`                      |
+| `VITE_FIREBASE_STORAGE_BUCKET`      | Firebase Storage Bucket       | `markadssetning-62019.firebasestorage.app`  |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Firebase Sender ID            | `732844415134`                              |
+| `VITE_FIREBASE_APP_ID`              | Firebase App ID               | `1:732844415134:web:...`                    |
 
 ---
 
