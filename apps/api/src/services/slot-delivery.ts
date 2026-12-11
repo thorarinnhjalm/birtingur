@@ -6,7 +6,7 @@ import {
   creativeConverter,
   advertiserConverter,
 } from '@ada/shared/firestore';
-import { SENSITIVE_AD_CATEGORY_SLUGS, publisherNetIsk } from '@ada/shared';
+import { SENSITIVE_AD_CATEGORY_SLUGS, publisherNetIsk, isDomainVerified } from '@ada/shared';
 import type { Slot, Publisher, Campaign, Creative, SlotCacheEntry } from '@ada/shared';
 import { getSlotStats } from './slot-stats.js';
 
@@ -30,6 +30,7 @@ export type SlotDeliveryStatus =
   | 'scheduled'
   | 'slot_paused'
   | 'publisher_inactive'
+  | 'domain_unverified'
   | 'no_campaigns_in_categories'
   | 'no_eligible_campaigns'
   | 'no_matching_creatives'
@@ -307,6 +308,27 @@ function classify(input: {
       summary: `Útgefandinn er ekki virkur, svo öll pláss hans birta ${fallback}.`,
       reasons: [`Staða útgefanda er "${publisher.status}".`],
       nextSteps: ['Hafðu samband við Birting til að fá stöðuna leiðrétta.'],
+    };
+  }
+
+  if (!isDomainVerified(publisher)) {
+    const token = publisher.domainVerification?.token;
+    const call = `verify_domain með publisherId "${publisher.id}"`;
+    const inDashboard = 'í stillingum útgefanda í stjórnborði Birtings';
+    return {
+      status: 'domain_unverified',
+      summary: `Lénið ${publisher.domain} er óstaðfest, svo öll pláss þess birta ${fallback} og skila engum tekjum.`,
+      reasons: [
+        'Birtingur hefur ekki fengið staðfest að þessi aðgangur ráði yfir léninu. Auglýsingar frá auglýsendum birtast ekki fyrr en það er gert.',
+      ],
+      nextSteps: token
+        ? [
+            `Gerðu eitt af þrennu: (a) vistaðu skrána https://${publisher.domain}/.well-known/birtingur-verification.txt með innihaldinu ${token} og engu öðru, (b) bættu <meta name="birtingur-site-verification" content="${token}"> í <head> á forsíðunni, eða (c) hafðu plássið (<div data-adplatform-slot="…">) í HTML-kóða forsíðunnar eins og þjónninn sendir hann. Leið (c) virkar ekki ef plássið er teiknað í vafranum eftir á, t.d. með React-einingunni; notaðu þá (a) eða (b).`,
+            `Kallaðu svo á ${call}, eða smelltu á "Staðfesta lén" ${inDashboard}.`,
+          ]
+        : [
+            `Kallaðu á ${call}, eða smelltu á "Sækja staðfestingarkóða" ${inDashboard}, til að fá staðfestingarkóða fyrir lénið.`,
+          ],
     };
   }
 

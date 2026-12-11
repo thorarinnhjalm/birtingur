@@ -45,6 +45,57 @@ export type ContentPolicy = z.infer<typeof ContentPolicySchema>;
 export const PublisherStatusSchema = z.enum(['active', 'suspended']);
 export type PublisherStatus = z.infer<typeof PublisherStatusSchema>;
 
+/**
+ * Publishers created before this moment predate domain verification and are
+ * grandfathered: nothing changed for sites that were already serving.
+ *
+ * It has to be LATER than the production deploy of the code that first writes
+ * `domainVerification`: a publisher registered by the old code after this
+ * moment has no field and would lose its campaigns when the new code ships.
+ * Erring late is cheap (new code writes the field on every registration);
+ * erring early is not. If the deploy slips past this date, move it.
+ */
+export const DOMAIN_VERIFICATION_REQUIRED_FROM = new Date('2026-12-15T00:00:00.000Z');
+
+/**
+ * Proof that the account controls the domain it registered. `pending` means no
+ * campaign is cached for the publisher's slots (see api `lib/push-cache.ts`),
+ * so an unproven domain earns nothing.
+ */
+export const DomainVerificationSchema = z.object({
+  status: z.enum(['pending', 'verified']),
+  /** Random value the owner places on the site. Not a secret: it only proves anything when found ON the domain. */
+  token: z.string().min(16),
+  /** ISO timestamp. */
+  verifiedAt: z.string().optional(),
+  method: z.enum(['meta', 'file', 'embed']).optional(),
+});
+export type DomainVerification = z.infer<typeof DomainVerificationSchema>;
+
+/**
+ * Whether campaigns may serve on this publisher's domain.
+ *
+ * A missing `domainVerification` counts as verified ONLY for a publisher
+ * created before `DOMAIN_VERIFICATION_REQUIRED_FROM`. It must not be "absent
+ * means verified" for everyone: code that predates the field (an old
+ * deployment still reachable by URL, a rollback, a raw-writing script)
+ * rewrites the document without it, and that would turn any pending publisher
+ * into a verified one. `createdAt` survives those rewrites. Anything else
+ * without the field is unverified and gets a token on its next verification
+ * attempt or profile save.
+ *
+ * `createdAt` is a Date on the server and an ISO string in API responses.
+ */
+export function isDomainVerified(publisher: {
+  domainVerification?: DomainVerification | undefined;
+  createdAt?: Date | string | number | undefined;
+}): boolean {
+  if (publisher.domainVerification) return publisher.domainVerification.status === 'verified';
+  if (publisher.createdAt === undefined || publisher.createdAt === null) return false;
+  const created = new Date(publisher.createdAt).getTime();
+  return Number.isFinite(created) && created < DOMAIN_VERIFICATION_REQUIRED_FROM.getTime();
+}
+
 export const PublisherSchema = z.object({
   id: z.string().min(1),
   ownerEmail: z.string().email(),
@@ -58,6 +109,7 @@ export const PublisherSchema = z.object({
   estimatedSlotsCount: z.number().int().nonnegative().optional(),
   vatNumber: z.string().optional(),
   categories: z.array(z.enum(AD_CATEGORY_SLUGS as [string, ...string[]])).min(1),
+  domainVerification: DomainVerificationSchema.optional(),
 });
 export type Publisher = z.infer<typeof PublisherSchema>;
 

@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { usePublisher } from '@/hooks/usePublisher';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -11,9 +12,13 @@ import { Check, Copy, RefreshCw, Trash2, Key, Plus } from 'lucide-react';
 import { AD_CATEGORIES, SENSITIVE_AD_CATEGORY_SLUGS } from '@ada/shared';
 import { useContentCategories } from '@/hooks/useContentCategories';
 import { McpConnectPanel } from '@/components/McpConnectPanel';
+import { DomainVerificationCard } from '@/components/publisher/DomainVerificationCard';
 
 export default function Settings() {
   const { data: publisher, isLoading, refetch } = usePublisher();
+  const queryClient = useQueryClient();
+  // Set by any input or click inside the profile form, cleared by a save.
+  const formDirty = useRef(false);
 
   const [displayName, setDisplayName] = useState('');
   const [domain, setDomain] = useState('');
@@ -72,7 +77,7 @@ export default function Settings() {
   };
 
   useEffect(() => {
-    if (publisher) {
+    if (publisher && !formDirty.current) {
       setDisplayName(publisher.displayName);
       setDomain(publisher.domain);
       setKennitala(publisher.payoutMethod?.kennitala || '');
@@ -86,10 +91,20 @@ export default function Settings() {
           SENSITIVE_AD_CATEGORY_SLUGS.includes(s),
         ),
       );
+    }
+    // Fresh server data re-seeds the form, except over unsaved edits:
+    // verifying the domain from the card above refetches the profile, and
+    // that must not throw away what is typed here.
+  }, [publisher]);
+
+  // Keys belong to the site, not to the form: fetched once per site rather
+  // than on every profile refetch.
+  useEffect(() => {
+    if (publisher) {
       fetchWidgetKey();
       fetchApiKeys();
     }
-  }, [publisher]);
+  }, [publisher?.id]);
 
   const handleGenerateKey = async () => {
     setGeneratingKey(true);
@@ -197,14 +212,21 @@ export default function Settings() {
         };
       }
 
+      // Cleared before the request, not after: anything typed while the save
+      // is in flight marks the form dirty again and survives the refetch.
+      formDirty.current = false;
       await apiFetch(`/v1/publishers/me`, {
         method: 'PATCH',
         body: JSON.stringify(updateData),
       });
       setSaved(true);
       refetch();
+      // The dashboard home lists sites from this query, including whether
+      // each still needs its domain verified.
+      queryClient.invalidateQueries({ queryKey: ['publishers', 'all'] });
       setTimeout(() => setSaved(false), 3000);
     } catch (err: any) {
+      formDirty.current = true;
       setError(err.message || 'Ekki tókst að vista stillingar.');
     } finally {
       setSaving(false);
@@ -222,8 +244,15 @@ export default function Settings() {
         </p>
       </div>
 
+      {publisher && <DomainVerificationCard publisher={publisher} />}
+
       <Card className="p-6">
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          onInputCapture={() => (formDirty.current = true)}
+          onClickCapture={() => (formDirty.current = true)}
+          className="space-y-4"
+        >
           <Input
             label="Opinbert heiti vefsíðu *"
             value={displayName}
@@ -239,6 +268,16 @@ export default function Settings() {
             required
             disabled={saving}
           />
+          {publisher &&
+            domain
+              .trim()
+              .toLowerCase()
+              .replace(/^www\./, '') !== publisher.domain.toLowerCase().replace(/^www\./, '') && (
+              <p className="text-xs font-medium text-amber-700">
+                Ef þú breytir léninu þarf að staðfesta nýja lénið áður en auglýsingar birtast þar
+                aftur.
+              </p>
+            )}
 
           <div className="space-y-2 pt-3 border-t border-slate-100">
             <label className="block text-sm font-bold text-slate-800">

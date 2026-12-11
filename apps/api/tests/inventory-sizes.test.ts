@@ -14,7 +14,11 @@ vi.mock('../src/lib/firebase', () => {
             withConverter: vi.fn(() => ({
               get: vi.fn(async () => {
                 if (colName === 'publishers') {
-                  return { docs: mockPublishers.map((p) => ({ data: () => p })) };
+                  return {
+                    docs: mockPublishers.map((p) => ({
+                      data: () => ({ createdAt: new Date('2026-01-01'), ...p }),
+                    })),
+                  };
                 }
                 if (colName === 'slots') {
                   const filtered = mockSlots.filter((s) => s[prop] === val);

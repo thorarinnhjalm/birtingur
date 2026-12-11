@@ -31,7 +31,8 @@ async function writePublisher(overrides: Partial<Publisher> = {}): Promise<Publi
       accountName: 'Matarbloggið ehf',
     },
     contentPolicy: { blockedCategories: [] },
-    createdAt: new Date(),
+    // Before the domain-verification cutoff: grandfathered (isDomainVerified).
+    createdAt: new Date('2026-01-01T00:00:00Z'),
     ...overrides,
   } as Publisher;
   await db
@@ -214,6 +215,22 @@ describe('diagnoseSlotDelivery', () => {
     const d = await diagnoseSlotDelivery(slot, publisher);
 
     expect(d.status).toBe('publisher_inactive');
+  });
+
+  it('names an unverified domain as the blocker and hands over the token', async () => {
+    const publisher = await writePublisher({
+      domainVerification: { status: 'pending', token: 'birtingur-0123456789abcdef' },
+    });
+    const slot = await makeSlot();
+    await writeAdvertiser();
+    await writeCreative('cre_a');
+    await writeCampaign('cmp_a', ['cre_a']);
+
+    const d = await diagnoseSlotDelivery(slot, publisher);
+
+    expect(d.status).toBe('domain_unverified');
+    expect(d.serving).toBe(false);
+    expect(d.nextSteps.join(' ')).toContain('birtingur-0123456789abcdef');
   });
 
   it('counts creatives still awaiting approval separately from size mismatches', async () => {

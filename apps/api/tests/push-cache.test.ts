@@ -39,7 +39,7 @@ vi.mock('../src/lib/firebase', () => ({
                 const found = mockState.publishers.find((p) => p.id === id) || mockState.publisher;
                 return {
                   exists: found !== null,
-                  data: () => found,
+                  data: () => found && { createdAt: new Date('2026-01-01'), ...found },
                 };
               }
               if (colName === 'campaigns') {
@@ -335,6 +335,78 @@ describe('pushSlotCache helper', () => {
     const entry = mockRedisSet.mock.calls.find((c: any) => c[0].startsWith('slot:'))?.[1];
     expect(entry.activeCreatives).toHaveLength(1);
     expect(entry.activeCreatives[0].creativeId).toBe('creative_politics');
+  });
+
+  // Domain verification (2026-12): an account that has not proven it controls
+  // the domain it registered gets no campaigns, however well they match.
+  describe('domain verification gate', () => {
+    function serveableFixture(domainVerification?: unknown) {
+      mockState.slot = {
+        id: 'slot_123',
+        publisherId: 'pub_123',
+        status: 'active',
+        sizes: [{ width: 300, height: 250 }],
+        pricing: { mode: 'cpm', cpmIsk: 200 },
+      };
+      mockState.publisher = {
+        id: 'pub_123',
+        status: 'active',
+        categories: ['taekni'],
+        contentPolicy: { blockedCategories: [] },
+        ...(domainVerification ? { domainVerification } : {}),
+      };
+      mockState.campaigns = [
+        {
+          id: 'camp_1',
+          status: 'active',
+          creativeIds: ['creative_ok'],
+          budget: { remainingIsk: 1000, mode: 'cpm_capped' },
+          schedule: {
+            startsAt: new Date(Date.now() - 10000),
+            endsAt: new Date(Date.now() + 10000),
+          },
+          targeting: { categories: ['taekni'] },
+        },
+      ];
+      mockState.creatives = [
+        {
+          id: 'creative_ok',
+          reviewStatus: 'auto_approved',
+          width: 300,
+          height: 250,
+          imageUrl: 'https://ex.com/ok.png',
+          clickUrl: 'https://ex.com/ok',
+          autoScanResult: { category: 'other', sensitiveCategories: [] },
+        },
+      ];
+    }
+    const slotEntry = () => mockRedisSet.mock.calls.find((c: any) => c[0].startsWith('slot:'))?.[1];
+
+    it('caches no campaigns for a publisher whose domain is still pending', async () => {
+      serveableFixture({ status: 'pending', token: 'birtingur-0123456789abcdef' });
+      await pushSlotCache('slot_123');
+      expect(slotEntry().activeCreatives).toEqual([]);
+    });
+
+    it('serves once the domain is verified', async () => {
+      serveableFixture({ status: 'verified', token: 'birtingur-0123456789abcdef' });
+      await pushSlotCache('slot_123');
+      expect(slotEntry().activeCreatives).toHaveLength(1);
+    });
+
+    it('does not serve a publisher that has merely lost the field', async () => {
+      serveableFixture(undefined);
+      mockState.publisher.createdAt = new Date('2027-01-15');
+      await pushSlotCache('slot_123');
+      expect(slotEntry().activeCreatives).toEqual([]);
+    });
+
+    it('keeps serving a publisher registered before verification existed', async () => {
+      serveableFixture(undefined);
+      mockState.publisher.createdAt = new Date('2026-06-01');
+      await pushSlotCache('slot_123');
+      expect(slotEntry().activeCreatives).toHaveLength(1);
+    });
   });
 
   it('fail-closed: excludes unscanned creatives when the publisher blocks anything', async () => {

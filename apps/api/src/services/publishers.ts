@@ -3,11 +3,28 @@ import { COLLECTIONS, publisherConverter } from '@ada/shared/firestore';
 import { z } from 'zod';
 import { PublisherSchema } from '@ada/shared/schemas';
 import type { Publisher } from '@ada/shared/types';
-import { SENSITIVE_AD_CATEGORY_SLUGS } from '@ada/shared';
+import { SENSITIVE_AD_CATEGORY_SLUGS, isDomainVerified } from '@ada/shared';
+import { randomBytes } from 'node:crypto';
 import { generateId } from '../lib/id.js';
 import { AppError } from '../lib/errors.js';
 import { sendWelcomePublisherEmail } from './mail.js';
 import { createNotification } from './notifications.js';
+
+/** A fresh, unproven claim on a domain. See `services/domain-verification.ts`. */
+export function newPendingDomainVerification(): NonNullable<Publisher['domainVerification']> {
+  return { status: 'pending', token: `birtingur-${randomBytes(16).toString('hex')}` };
+}
+
+export async function refreshPublisherSlotCaches(publisherId: string): Promise<void> {
+  const slotsSnap = await db
+    .collection(COLLECTIONS.slots)
+    .where('publisherId', '==', publisherId)
+    .get();
+  const { pushSlotCache } = await import('../lib/push-cache.js');
+  for (const slotDoc of slotsSnap.docs) {
+    await pushSlotCache(slotDoc.id);
+  }
+}
 
 function assertValidBlockedCategories(contentPolicy?: { blockedCategories?: string[] }): void {
   const blocked = contentPolicy?.blockedCategories;
@@ -43,6 +60,10 @@ export async function createPublisher(input: {
     integrationPreference: input.integrationPreference ?? 'widget',
     estimatedSlotsCount: input.estimatedSlotsCount,
     categories: input.categories,
+    // Registering a domain proves nothing about who controls it, so a new
+    // publisher starts unverified and earns nothing until the site itself
+    // carries the token (push-cache gives its slots no campaigns).
+    domainVerification: newPendingDomainVerification(),
   };
 
   // Validate using Zod schema
@@ -134,6 +155,51 @@ export async function getPublisherByDomain(domain: string): Promise<Publisher | 
 }
 
 /**
+ * Whether `domain` (with or without a leading `www.`) is unavailable to a new
+ * claimant. A domain is held by whoever has PROVEN control of it, so only a
+ * verified publisher blocks others — an unproven claim must not lock the real
+ * owner out of their own domain. The same account cannot register one domain
+ * twice either way. Domains stored before 2026-12 may be mixed-case and are
+ * not found by this lookup until they are backfilled.
+ */
+/** Another publisher that has already PROVEN control of this domain, if any. */
+export async function findVerifiedHolder(
+  domain: string,
+  exceptPublisherId: string,
+): Promise<Publisher | null> {
+  const bare = domain.toLowerCase().replace(/^www\./, '');
+  const snapshot = await db
+    .collection(COLLECTIONS.publishers)
+    .where('domain', 'in', [bare, `www.${bare}`])
+    .withConverter(publisherConverter)
+    .get();
+  return (
+    snapshot.docs
+      .map((d) => d.data())
+      .find((holder) => holder.id !== exceptPublisherId && isDomainVerified(holder)) ?? null
+  );
+}
+
+export async function isDomainUnavailable(
+  domain: string,
+  claimant: { ownerEmail: string; exceptPublisherId?: string },
+): Promise<boolean> {
+  const bare = domain.toLowerCase().replace(/^www\./, '');
+  const snapshot = await db
+    .collection(COLLECTIONS.publishers)
+    .where('domain', 'in', [bare, `www.${bare}`])
+    .withConverter(publisherConverter)
+    .get();
+  return snapshot.docs
+    .map((d) => d.data())
+    .some(
+      (holder) =>
+        holder.id !== claimant.exceptPublisherId &&
+        (isDomainVerified(holder) || holder.ownerEmail === claimant.ownerEmail),
+    );
+}
+
+/**
  * The ONLY fields a publisher may change on their own profile. `PATCH
  * /v1/publishers/me` hands the raw request body to updatePublisher, which
  * used to spread it over the stored document — so a caller could send
@@ -189,48 +255,82 @@ export async function updatePublisher(
     throw new AppError(404, `Publisher with ID ${id} not found`, 'NOT_FOUND');
   }
 
-  const current = doc.data()!;
+  const bareOf = (d: string) => d.toLowerCase().replace(/^www\./, '');
 
   // A domain is what earnings and brand-safety review attach to, and
-  // createPublisher's route refuses a domain that is already registered —
-  // an edit must not be a way around that.
+  // createPublisher's route refuses a domain that is already held — an edit
+  // must not be a way around that.
   if (typeof updates.domain === 'string') {
     updates.domain = updates.domain.toLowerCase();
-    if (updates.domain !== current.domain.toLowerCase()) {
-      // Compared without a leading `www.`, so `www.x.is` cannot sit beside
-      // `x.is`. Domains stored before 2026-12 may be mixed-case and are not
-      // found by this lookup until they are backfilled.
-      const bare = updates.domain.replace(/^www\./, '');
-      for (const candidate of [bare, `www.${bare}`]) {
-        const taken = await getPublisherByDomain(candidate);
-        if (taken && taken.id !== id) {
-          throw new AppError(409, 'Publisher profile already exists for this domain', 'CONFLICT');
-        }
-      }
+    const before = doc.data()!;
+    if (
+      updates.domain !== before.domain.toLowerCase() &&
+      (await isDomainUnavailable(updates.domain, {
+        ownerEmail: before.ownerEmail,
+        exceptPublisherId: id,
+      }))
+    ) {
+      throw new AppError(409, 'Publisher profile already exists for this domain', 'CONFLICT');
     }
   }
 
-  // Merge current and updates. `id`, `ownerEmail`, `status` and `createdAt`
-  // always come from the stored document (see UpdatePublisherInputSchema).
-  const merged = {
-    ...current,
-    ...updates,
-    id: current.id,
-    ownerEmail: current.ownerEmail,
-    status: current.status,
-    createdAt: current.createdAt,
-    payoutMethod: updates.payoutMethod
-      ? { ...current.payoutMethod, ...updates.payoutMethod }
-      : current.payoutMethod,
-    contentPolicy: updates.contentPolicy
-      ? { ...current.contentPolicy, ...updates.contentPolicy }
-      : current.contentPolicy,
-  };
+  // Read-merge-write in a transaction: a domain verification that commits
+  // between the read and the write must not be overwritten with the stale
+  // `pending` this request read.
+  const { validated, domainChanged } = await db.runTransaction(async (tx) => {
+    const current = (await tx.get(pubRef)).data();
+    if (!current) {
+      throw new AppError(404, `Publisher with ID ${id} not found`, 'NOT_FOUND');
+    }
 
-  // Validate merged schema
-  const validated = PublisherSchema.parse(merged);
+    // Proof of control belongs to one domain. Moving to another (a leading
+    // `www.` aside) starts over with a new token — also for a publisher that
+    // predates verification, or an edit would be the way around it. A
+    // publisher that is unverified and has lost its token gets one here.
+    const changed =
+      typeof updates.domain === 'string' && bareOf(updates.domain) !== bareOf(current.domain);
+    const domainVerification =
+      changed || (!current.domainVerification && !isDomainVerified(current))
+        ? newPendingDomainVerification()
+        : current.domainVerification;
 
-  await pubRef.set(validated);
+    // Merge current and updates. `id`, `ownerEmail`, `status`, `createdAt` and
+    // `domainVerification` always come from the server, never from the caller
+    // (see UpdatePublisherInputSchema).
+    const merged = {
+      ...current,
+      ...updates,
+      id: current.id,
+      ownerEmail: current.ownerEmail,
+      status: current.status,
+      createdAt: current.createdAt,
+      ...(domainVerification ? { domainVerification } : {}),
+      payoutMethod: updates.payoutMethod
+        ? { ...current.payoutMethod, ...updates.payoutMethod }
+        : current.payoutMethod,
+      contentPolicy: updates.contentPolicy
+        ? { ...current.contentPolicy, ...updates.contentPolicy }
+        : current.contentPolicy,
+    };
+
+    const parsed = PublisherSchema.parse(merged);
+    tx.set(pubRef, parsed);
+    return { validated: parsed, domainChanged: changed };
+  });
+
+  if (domainChanged) {
+    // Stop serving campaigns on the unproven domain now, not at the next
+    // 10-minute cache refresh. The profile is already saved, so a cache
+    // failure is logged rather than turned into a failed save.
+    const { isRedisConfigured } = await import('../lib/redis.js');
+    if (isRedisConfigured()) {
+      try {
+        await refreshPublisherSlotCaches(id);
+      } catch (err) {
+        console.error('Slot cache refresh after domain change failed:', err);
+      }
+    }
+  }
 
   return validated;
 }
@@ -243,25 +343,20 @@ export async function updatePublisherStatus(
     .collection(COLLECTIONS.publishers)
     .doc(publisherId)
     .withConverter(publisherConverter);
-  const doc = await pubRef.get();
-  if (!doc.exists) {
-    throw new AppError(404, `Publisher with ID ${publisherId} not found`, 'NOT_FOUND');
-  }
-
-  const current = doc.data()!;
-  const updated = PublisherSchema.parse({ ...current, status });
-  await pubRef.set(updated);
+  // In a transaction, like updatePublisher: a domain verification committing
+  // between a plain read and write would be overwritten.
+  const updated = await db.runTransaction(async (tx) => {
+    const current = (await tx.get(pubRef)).data();
+    if (!current) {
+      throw new AppError(404, `Publisher with ID ${publisherId} not found`, 'NOT_FOUND');
+    }
+    const next = PublisherSchema.parse({ ...current, status });
+    tx.set(pubRef, next);
+    return next;
+  });
 
   // Invalidate slot cache for all slots owned by this publisher
-  const slotsSnap = await db
-    .collection(COLLECTIONS.slots)
-    .where('publisherId', '==', publisherId)
-    .get();
-
-  const { pushSlotCache } = await import('../lib/push-cache.js');
-  for (const slotDoc of slotsSnap.docs) {
-    await pushSlotCache(slotDoc.id);
-  }
+  await refreshPublisherSlotCaches(publisherId);
 
   return updated;
 }
