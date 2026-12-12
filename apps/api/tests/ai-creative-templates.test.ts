@@ -6,6 +6,9 @@ import {
   computeBannerLayout,
   SCRIM_COLOR,
   SCRIM_OPACITY,
+  LIGHT_SCRIM_COLOR,
+  LIGHT_SCRIM_OPACITY,
+  PALETTE,
   type Box,
 } from '../src/services/ai-creative/templates';
 import { renderSvgToPng } from '../src/services/ai-creative/render';
@@ -67,7 +70,7 @@ describe('renderBannerSvg', () => {
     }
   });
 
-  it('composites a background image only on the bold template, never on light', () => {
+  it('composites a generated background on both templates', () => {
     const fakeBg = Buffer.from(renderSvgPng1x1());
     const bold = renderBannerSvg({
       width: 300,
@@ -84,7 +87,11 @@ describe('renderBannerSvg', () => {
       backgroundPng: fakeBg,
     });
     expect(bold).toContain('<image');
-    expect(light).not.toContain('<image');
+    expect(light).toContain('<image');
+    // Each template keeps its own scrim color, so light stays light.
+    expect(bold).toContain(`stop-color="${SCRIM_COLOR}"`);
+    expect(light).toContain(`stop-color="${LIGHT_SCRIM_COLOR}"`);
+    expect(light).toContain(`stop-opacity="${LIGHT_SCRIM_OPACITY}"`);
   });
 
   it('ships no animation markup, because this SVG is always rasterized away', () => {
@@ -378,6 +385,24 @@ describe('bold-template scrim WCAG contrast', () => {
 
     expect(ratio).toBeGreaterThanOrEqual(4.5);
   });
+
+  // Light template: dark text over an off-white scrim. Worst case is a
+  // pure-black generated image. Both text colors must clear 4.5:1, and the
+  // slate subline is the lighter (harder) one.
+  for (const [name, color] of [
+    ['headline', PALETTE.light.text],
+    ['subline', PALETTE.light.sub],
+  ] as const) {
+    it(`keeps the light template's ${name} at >= 4.5:1 even over a pure-black background`, () => {
+      const scrim = hexToRgb(LIGHT_SCRIM_COLOR);
+      const blackBg: [number, number, number] = [0, 0, 0];
+      const blended = [0, 1, 2].map(
+        (i) => blackBg[i]! * (1 - LIGHT_SCRIM_OPACITY) + scrim[i]! * LIGHT_SCRIM_OPACITY,
+      ) as [number, number, number];
+      const ratio = contrastRatio(relativeLuminance(hexToRgb(color)), relativeLuminance(blended));
+      expect(ratio).toBeGreaterThanOrEqual(4.5);
+    });
+  }
 });
 
 const TINY_PNG_B64 =

@@ -16,6 +16,10 @@ export interface ReferenceImageInput {
 export interface GenerateBackgroundOptions {
   aspectRatio?: NanoBananaAspectRatio;
   referenceImages?: ReferenceImageInput[];
+  /** Which text treatment goes on top: 'dark' = white text over a dark scrim
+   * (bold template), 'light' = navy text over an off-white scrim (light
+   * template). Steers the image's overall tone. Defaults to 'dark'. */
+  tone?: 'dark' | 'light';
 }
 
 export interface GeneratedBackgroundImage {
@@ -160,9 +164,20 @@ const VARIANT_MOODS = [
   'modern Scandinavian minimalist composition, refined botanical and architectural depth',
 ] as const;
 
-function compositionHint(aspectRatio: NanoBananaAspectRatio): string {
+/** Moods for the light template: high-key, so the off-white scrim reads as a
+ * soft wash rather than fog over a dark photo. */
+const LIGHT_VARIANT_MOODS = [
+  'bright Nordic editorial daylight, soft whites, pale birch and misty sky blue',
+  'warm airy Scandinavian morning light, cream, sand and gentle blush highlights',
+  'clean high-key minimalist composition, pale botanical and architectural details',
+] as const;
+
+function compositionHint(
+  aspectRatio: NanoBananaAspectRatio,
+  tone: 'dark' | 'light' = 'dark',
+): string {
   if (aspectRatio === '8:1' || aspectRatio === '4:1') {
-    return 'Wide horizontal banner frame: keep the left 60% calm, darker, and uncluttered for headline text, with visual interest and lighting accents toward the right.';
+    return `Wide horizontal banner frame: keep the left 60% calm, ${tone === 'light' ? 'bright' : 'darker'}, and uncluttered for headline text, with visual interest and lighting accents toward the right.`;
   }
   if (aspectRatio === '9:16' || aspectRatio === '1:4') {
     return 'Tall vertical banner frame: keep the upper/middle zone calm and uncluttered for headline text, with rich visual interest and depth toward the lower half.';
@@ -186,7 +201,11 @@ function buildBackgroundPrompt(
   options?: GenerateBackgroundOptions,
 ): string {
   const aspectRatio = options?.aspectRatio ?? '4:3';
-  const mood = VARIANT_MOODS[Math.abs(variantIndex) % VARIANT_MOODS.length]!;
+  const tone = options?.tone ?? 'dark';
+  const mood =
+    tone === 'light'
+      ? LIGHT_VARIANT_MOODS[Math.abs(variantIndex) % LIGHT_VARIANT_MOODS.length]!
+      : VARIANT_MOODS[Math.abs(variantIndex) % VARIANT_MOODS.length]!;
   const refs = options?.referenceImages ?? [];
   const hasProduct = refs.some((r) => r.role === 'product');
   const hasLogo = refs.some((r) => r.role === 'logo');
@@ -211,7 +230,7 @@ function buildBackgroundPrompt(
 
   return `Create a high-craft editorial background visual for a display advertising banner (${aspectRatio} aspect ratio).
 Style: ${mood}.
-Composition: ${compositionHint(aspectRatio)}
+Composition: ${compositionHint(aspectRatio, tone)}
 Brand & reference guidance: ${refGuidance}
 This is a BACKGROUND LAYER only — crisp Icelandic headline typography, CTA button, and brand logo will be composited on top afterward by separate software.
 
@@ -224,7 +243,11 @@ Hard constraints, must all be satisfied:
 - absolutely NO text, letters, numbers, typography, or watermarks of any kind
 - NO logos, brand marks, badges, or UI buttons
 - NO recognizable human faces
-- clean, cohesive editorial lighting suitable for white headline text over a dark scrim`;
+- ${
+    tone === 'light'
+      ? 'bright, airy, high-key editorial lighting with soft pastel tones, suitable for dark navy headline text over a light off-white scrim'
+      : 'clean, cohesive editorial lighting suitable for white headline text over a dark scrim'
+  }`;
 }
 
 function normalizeImageMime(raw: unknown): 'image/png' | 'image/jpeg' | null {

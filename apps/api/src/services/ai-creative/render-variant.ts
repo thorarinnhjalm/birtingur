@@ -158,7 +158,7 @@ export async function renderCreativeVariant(
     logoCandidates: [],
   };
 
-  // Fetch advertiser logo and (for 'bold') landing-page og:image in parallel
+  // Fetch advertiser logo and landing-page og:image in parallel
   // so external image fetching never adds sequential latency before Gemini.
   const logoMime: 'image/png' | 'image/jpeg' = manifest.logo?.mime ?? 'image/png';
   const [logoBuffer, ogRef] = await Promise.all([
@@ -168,9 +168,7 @@ export async function renderCreativeVariant(
           return null;
         })
       : Promise.resolve(null),
-    templateId === 'bold' && ctx.ogImage
-      ? fetchOgImageReference(ctx.ogImage)
-      : Promise.resolve(null),
+    ctx.ogImage ? fetchOgImageReference(ctx.ogImage) : Promise.resolve(null),
   ]);
   const logoPngBase64 = logoBuffer ? logoBuffer.toString('base64') : null;
 
@@ -182,7 +180,9 @@ export async function renderCreativeVariant(
     NanoBananaAspectRatio,
     { base64: string; mimeType: 'image/png' | 'image/jpeg' }
   >();
-  if (templateId === 'bold') {
+  // Every template gets a generated background (owner's call 2026-12-12);
+  // `tone` steers the image toward the template's text treatment.
+  {
     const referenceImages: ReferenceImageInput[] = [];
     if (ogRef) referenceImages.push(ogRef);
     if (logoBuffer && logoPngBase64) {
@@ -202,6 +202,7 @@ export async function renderCreativeVariant(
         const bg = await generator.generateBackground(ctx, variantIndex, {
           aspectRatio,
           referenceImages: referenceImages.length > 0 ? referenceImages : undefined,
+          tone: templateId === 'light' ? 'light' : 'dark',
         });
         return { aspectRatio, bg };
       }),

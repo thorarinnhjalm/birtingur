@@ -38,10 +38,11 @@ export interface RenderBannerInput {
  *    the scrim is dark enough that white text stays WCAG AA-readable
  *    (>=4.5:1) even in the worst case of a pure-white generated image; see
  *    the contrast assertion in templates.test.ts for the actual computation.
- *  - 'light': off-white card, navy text, navy CTA pill. Deliberately kept
- *    flat-color only — layering a photo behind dark text without inverting
- *    the whole color scheme would need a second, differently-tuned scrim,
- *    so backgrounds are v1.5's incremental step only for 'bold'.
+ *  - 'light': off-white card, navy text, navy CTA pill. Also takes a
+ *    generated background (owner's call 2026-12-12: every generated creative
+ *    uses the image model), under a light off-white scrim instead — dense
+ *    enough that the navy headline AND the slate subline stay WCAG
+ *    AA-readable (>=4.5:1) even over a pure-black generated image.
  * `variantIndex` (passed by the caller into copy/background generation, not
  * here) is what actually rotates advertisers between the two — this module
  * just renders whichever templateId it's given.
@@ -57,6 +58,22 @@ const PALETTE = {
  * worst-case background still yields >=4.5:1 contrast for white text. */
 const SCRIM_COLOR = '#020617';
 const SCRIM_OPACITY = 0.62;
+
+/** Light-template scrim: the template's own off-white, so the banner keeps
+ * its "light" look with the generated image showing through. Worst case for
+ * dark text is a pure-black image; see templates.test.ts for the proof that
+ * the slate subline (the lighter of the two text colors) still reaches
+ * >=4.5:1 at LIGHT_SCRIM_OPACITY. */
+const LIGHT_SCRIM_COLOR = '#f7f5f0';
+const LIGHT_SCRIM_OPACITY = 0.84;
+
+/** Gradient stops for each template's directional scrim. The text zone
+ * (0–60% along the gradient) never drops below the template's proven
+ * minimum; only the far edge opens up so the artwork shows. */
+const SCRIM_STOPS = {
+  bold: { color: SCRIM_COLOR, start: 0.78, mid: SCRIM_OPACITY, end: 0.18 },
+  light: { color: LIGHT_SCRIM_COLOR, start: 0.92, mid: LIGHT_SCRIM_OPACITY, end: 0.3 },
+} as const;
 
 function escapeXml(s: string): string {
   return s
@@ -645,7 +662,7 @@ export function renderBannerSvg(input: RenderBannerInput): string {
     hasLogo: !!logoPngBase64,
     logoAspectRatio,
   });
-  const useBackground = templateId === 'bold' && !!input.backgroundPng;
+  const useBackground = !!input.backgroundPng;
   const backgroundPngBase64 = useBackground
     ? typeof input.backgroundPng === 'string'
       ? input.backgroundPng
@@ -657,15 +674,17 @@ export function renderBannerSvg(input: RenderBannerInput): string {
   const gradAttrs = isTall
     ? 'x1="0%" y1="0%" x2="0%" y2="100%"'
     : 'x1="0%" y1="0%" x2="100%" y2="0%"';
-  // Directional scrim: keeps >= SCRIM_OPACITY (0.62, WCAG AA >= 4.5:1 even over
-  // pure white) across the entire headline/copy zone while opening up toward the
-  // visual/product edge so Nano Banana 3 artwork shines through.
+  // Directional scrim: keeps >= the template's proven minimum opacity (WCAG AA
+  // >= 4.5:1 against the worst-case image) across the entire headline/copy zone
+  // while opening up toward the visual/product edge so Nano Banana 3 artwork
+  // shines through.
+  const scrim = SCRIM_STOPS[templateId];
   const backgroundLayer = useBackground
     ? `<defs>
          <linearGradient id="birtingur-scrim" ${gradAttrs}>
-           <stop offset="0%" stop-color="${SCRIM_COLOR}" stop-opacity="0.78" />
-           <stop offset="60%" stop-color="${SCRIM_COLOR}" stop-opacity="${SCRIM_OPACITY}" />
-           <stop offset="100%" stop-color="${SCRIM_COLOR}" stop-opacity="0.18" />
+           <stop offset="0%" stop-color="${scrim.color}" stop-opacity="${scrim.start}" />
+           <stop offset="60%" stop-color="${scrim.color}" stop-opacity="${scrim.mid}" />
+           <stop offset="100%" stop-color="${scrim.color}" stop-opacity="${scrim.end}" />
          </linearGradient>
        </defs>
        <image href="data:${backgroundMime};base64,${backgroundPngBase64}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" />
@@ -733,4 +752,4 @@ ${logoLayer}
 </svg>`;
 }
 
-export { PALETTE, SCRIM_COLOR, SCRIM_OPACITY };
+export { PALETTE, SCRIM_COLOR, SCRIM_OPACITY, LIGHT_SCRIM_COLOR, LIGHT_SCRIM_OPACITY };
