@@ -9,6 +9,7 @@ import {
   LIGHT_SCRIM_COLOR,
   LIGHT_SCRIM_OPACITY,
   PALETTE,
+  scrimHoldOffset,
   type Box,
 } from '../src/services/ai-creative/templates';
 import { renderSvgToPng } from '../src/services/ai-creative/render';
@@ -372,19 +373,20 @@ describe('bold-template scrim WCAG contrast', () => {
     return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
   }
 
-  it('keeps white text at >= 4.5:1 contrast even over a pure-white worst-case background', () => {
-    const scrim = hexToRgb(SCRIM_COLOR);
-    const whiteBg: [number, number, number] = [1, 1, 1];
-    const blended: [number, number, number] = [0, 1, 2].map(
-      (i) => whiteBg[i]! * (1 - SCRIM_OPACITY) + scrim[i]! * SCRIM_OPACITY,
-    ) as [number, number, number];
-
-    const textLuminance = relativeLuminance([1, 1, 1]); // white text = 1.0
-    const bgLuminance = relativeLuminance(blended);
-    const ratio = contrastRatio(textLuminance, bgLuminance);
-
-    expect(ratio).toBeGreaterThanOrEqual(4.5);
-  });
+  for (const [name, color] of [
+    ['headline', PALETTE.bold.text],
+    ['subline', PALETTE.bold.sub],
+  ] as const) {
+    it(`keeps the bold template's ${name} at >= 4.5:1 even over a pure-white background`, () => {
+      const scrim = hexToRgb(SCRIM_COLOR);
+      const whiteBg: [number, number, number] = [1, 1, 1];
+      const blended: [number, number, number] = [0, 1, 2].map(
+        (i) => whiteBg[i]! * (1 - SCRIM_OPACITY) + scrim[i]! * SCRIM_OPACITY,
+      ) as [number, number, number];
+      const ratio = contrastRatio(relativeLuminance(hexToRgb(color)), relativeLuminance(blended));
+      expect(ratio).toBeGreaterThanOrEqual(4.5);
+    });
+  }
 
   // Light template: dark text over an off-white scrim. Worst case is a
   // pure-black generated image. Both text colors must clear 4.5:1, and the
@@ -635,4 +637,59 @@ describe('logo compositing', () => {
     expect(Number.isFinite(nanLayout.boxes.headline!.x)).toBe(true);
     expect(nanLayout.boxes.headline!.x).toBeGreaterThan(wideChip.x + wideChip.w);
   });
+});
+
+// The contrast proofs above hold only where the scrim is at its minimum
+// opacity. Text can reach ~94% of a 300x250 banner's width, so the scrim must
+// hold that minimum out to the text's far edge, for every size, not just to a
+// fixed 60%. Long copy is the worst case.
+describe('scrim holds its proven opacity under all text', () => {
+  const LONG = {
+    headline: 'Nýbakað súrdeigsbrauð og snúðar alla daga í Reykjavík',
+    subline: 'Komdu við í bakaríinu okkar í dag og smakkaðu nýjustu brauðin frá ofninum.',
+    cta: 'Sjá nánar',
+  };
+  const fakeBg = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  );
+
+  for (const size of IAB_STANDARD_SIZES) {
+    for (const hasLogo of [false, true]) {
+      it(`${size.width}x${size.height} (logo: ${hasLogo})`, () => {
+        const layout = computeBannerLayout({
+          width: size.width,
+          height: size.height,
+          copy: LONG,
+          hasLogo,
+        });
+        const hold = scrimHoldOffset(layout.boxes, size.width, size.height);
+        const isTall = size.height > size.width;
+        for (const box of [layout.boxes.headline, layout.boxes.subline]) {
+          if (!box) continue;
+          const edge = isTall ? (box.y + box.h) / size.height : (box.x + box.w) / size.width;
+          expect(hold).toBeGreaterThanOrEqual(edge);
+        }
+        for (const templateId of ['bold', 'light'] as const) {
+          const svg = renderBannerSvg({
+            width: size.width,
+            height: size.height,
+            copy: LONG,
+            templateId,
+            backgroundPng: fakeBg,
+            logoPng: hasLogo ? TINY_PNG_B64 : null,
+          });
+          const stops = [
+            ...svg.matchAll(/<stop offset="([\d.]+)%"[^>]*stop-opacity="([\d.]+)"/g),
+          ].map((m) => ({ at: Number(m[1]) / 100, opacity: Number(m[2]) }));
+          const min = templateId === 'bold' ? SCRIM_OPACITY : LIGHT_SCRIM_OPACITY;
+          // Every stop at or before the hold point is at least the proven minimum.
+          for (const s of stops.filter((s) => s.at <= hold + 1e-9)) {
+            expect(s.opacity).toBeGreaterThanOrEqual(min);
+          }
+          expect(stops.some((s) => s.at >= hold - 0.001 && s.opacity === min)).toBe(true);
+        }
+      });
+    }
+  }
 });

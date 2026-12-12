@@ -8,7 +8,7 @@ export interface RenderBannerInput {
   copy: GeneratedCopyVariant;
   templateId: TemplateId;
   /**
-   * Generated background for the 'bold' template (v1.5). Accepts either the
+   * Generated background (both templates since 2026-12-12). Accepts either the
    * raw PNG Buffer OR an already-base64-encoded string (Fix 2, perf):
    * `generateCreativePreviews` calls Gemini once per variant and reuses the
    * SAME buffer across all `IAB_STANDARD_SIZES` renders — encoding that
@@ -31,8 +31,9 @@ export interface RenderBannerInput {
 }
 
 /**
- * Two hand-designed Nordic-editorial banner templates (flat color blocks,
- * Inter, no stock imagery per v1's design summary):
+ * Two hand-designed Nordic-editorial banner templates (Inter, a flat
+ * palette color as base, and a generated background image on top of it when
+ * the image model returns one):
  *  - 'bold': navy block, white text, gold CTA pill. Optional generated
  *    background image (v1.5) composites underneath a near-black scrim —
  *    the scrim is dark enough that white text stays WCAG AA-readable
@@ -49,13 +50,14 @@ export interface RenderBannerInput {
  */
 
 const PALETTE = {
-  bold: { bg: '#10265c', text: '#ffffff', sub: '#c7d2fe', ctaBg: '#f5b942', ctaText: '#1e293b' },
+  bold: { bg: '#10265c', text: '#ffffff', sub: '#e0e7ff', ctaBg: '#f5b942', ctaText: '#1e293b' },
   light: { bg: '#f7f5f0', text: '#10265c', sub: '#475569', ctaBg: '#10265c', ctaText: '#ffffff' },
 } as const;
 
 /** Scrim color/opacity for background-image compositing on the 'bold'
  * template. See templates.test.ts for the WCAG contrast proof: a pure-white
- * worst-case background still yields >=4.5:1 contrast for white text. */
+ * worst-case background still yields >=4.5:1 contrast for the white headline
+ * and the pale subline. */
 const SCRIM_COLOR = '#020617';
 const SCRIM_OPACITY = 0.62;
 
@@ -67,9 +69,10 @@ const SCRIM_OPACITY = 0.62;
 const LIGHT_SCRIM_COLOR = '#f7f5f0';
 const LIGHT_SCRIM_OPACITY = 0.84;
 
-/** Gradient stops for each template's directional scrim. The text zone
- * (0–60% along the gradient) never drops below the template's proven
- * minimum; only the far edge opens up so the artwork shows. */
+/** Gradient stops for each template's directional scrim. `mid` is the
+ * template's proven minimum and is held from 60% out to wherever the
+ * headline/subline actually end (see `scrimHoldOffset`), so no text ever sits
+ * on a thinner scrim; only the space beyond the text opens up to `end`. */
 const SCRIM_STOPS = {
   bold: { color: SCRIM_COLOR, start: 0.78, mid: SCRIM_OPACITY, end: 0.18 },
   light: { color: LIGHT_SCRIM_COLOR, start: 0.92, mid: LIGHT_SCRIM_OPACITY, end: 0.3 },
@@ -632,6 +635,28 @@ function logoChipLayer(
   </g>`;
 }
 
+/**
+ * Fraction (0.6–1) along the scrim gradient where the last headline/subline
+ * pixel sits: x for wide/square banners, y for tall ones (matching the
+ * gradient direction). The scrim holds its proven minimum opacity out to this
+ * point. The CTA pill and logo chip draw their own opaque backgrounds, so
+ * they do not count.
+ */
+export function scrimHoldOffset(
+  boxes: { headline?: Box | null; subline?: Box | null },
+  width: number,
+  height: number,
+): number {
+  const isTall = height > width;
+  let far = 0.6;
+  for (const box of [boxes.headline, boxes.subline]) {
+    if (!box) continue;
+    const edge = isTall ? (box.y + box.h) / height : (box.x + box.w) / width;
+    if (edge > far) far = edge;
+  }
+  return Math.min(1, far);
+}
+
 export function renderBannerSvg(input: RenderBannerInput): string {
   const { width, height, copy, templateId } = input;
   const palette = PALETTE[templateId];
@@ -679,14 +704,18 @@ export function renderBannerSvg(input: RenderBannerInput): string {
   // while opening up toward the visual/product edge so Nano Banana 3 artwork
   // shines through.
   const scrim = SCRIM_STOPS[templateId];
+  const holdOffset = scrimHoldOffset(layout.boxes, width, height);
+  const holdPct = Math.round(holdOffset * 1000) / 10;
   const backgroundLayer = useBackground
     ? `<defs>
          <linearGradient id="birtingur-scrim" ${gradAttrs}>
            <stop offset="0%" stop-color="${scrim.color}" stop-opacity="${scrim.start}" />
            <stop offset="60%" stop-color="${scrim.color}" stop-opacity="${scrim.mid}" />
+           <stop offset="${holdPct}%" stop-color="${scrim.color}" stop-opacity="${scrim.mid}" />
            <stop offset="100%" stop-color="${scrim.color}" stop-opacity="${scrim.end}" />
          </linearGradient>
        </defs>
+       <rect x="0" y="0" width="${width}" height="${height}" fill="${palette.bg}" />
        <image href="data:${backgroundMime};base64,${backgroundPngBase64}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" />
        <rect x="0" y="0" width="${width}" height="${height}" fill="url(#birtingur-scrim)" />`
     : `<rect x="0" y="0" width="${width}" height="${height}" fill="${palette.bg}" />`;
