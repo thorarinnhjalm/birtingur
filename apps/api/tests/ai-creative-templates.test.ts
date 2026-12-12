@@ -10,6 +10,7 @@ import {
   LIGHT_SCRIM_OPACITY,
   PALETTE,
   scrimHoldOffset,
+  SCRIM_HOLD_MARGIN,
   type Box,
 } from '../src/services/ai-creative/templates';
 import { renderSvgToPng } from '../src/services/ai-creative/render';
@@ -668,7 +669,8 @@ describe('scrim holds its proven opacity under all text', () => {
         for (const box of [layout.boxes.headline, layout.boxes.subline]) {
           if (!box) continue;
           const edge = isTall ? (box.y + box.h) / size.height : (box.x + box.w) / size.width;
-          expect(hold).toBeGreaterThanOrEqual(edge);
+          // Estimated edge plus the margin for real glyph widths.
+          expect(hold).toBeGreaterThanOrEqual(Math.min(1, edge + SCRIM_HOLD_MARGIN));
         }
         for (const templateId of ['bold', 'light'] as const) {
           const svg = renderBannerSvg({
@@ -687,7 +689,7 @@ describe('scrim holds its proven opacity under all text', () => {
           for (const s of stops.filter((s) => s.at <= hold + 1e-9)) {
             expect(s.opacity).toBeGreaterThanOrEqual(min);
           }
-          expect(stops.some((s) => s.at >= hold - 0.001 && s.opacity === min)).toBe(true);
+          expect(stops.some((s) => s.at >= hold && s.opacity === min)).toBe(true);
         }
       });
     }

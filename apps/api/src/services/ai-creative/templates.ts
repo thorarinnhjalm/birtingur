@@ -648,14 +648,21 @@ export function scrimHoldOffset(
   height: number,
 ): number {
   const isTall = height > width;
-  let far = 0.6;
+  let far = 0;
   for (const box of [boxes.headline, boxes.subline]) {
     if (!box) continue;
     const edge = isTall ? (box.y + box.h) / height : (box.x + box.w) / width;
     if (edge > far) far = edge;
   }
-  return Math.min(1, far);
+  // Box widths come from a character-count estimate, and real Inter glyphs
+  // (capitals, Þ/Æ/M/W) render up to ~14% of the banner wider than that
+  // (measured with resvg, review 2026-12-12). Pad so the scrim covers the
+  // text as drawn, not as estimated.
+  return Math.min(1, Math.max(0.6, far + SCRIM_HOLD_MARGIN));
 }
+
+/** Safety margin added past the estimated text edge; see scrimHoldOffset. */
+export const SCRIM_HOLD_MARGIN = 0.15;
 
 export function renderBannerSvg(input: RenderBannerInput): string {
   const { width, height, copy, templateId } = input;
@@ -705,14 +712,14 @@ export function renderBannerSvg(input: RenderBannerInput): string {
   // shines through.
   const scrim = SCRIM_STOPS[templateId];
   const holdOffset = scrimHoldOffset(layout.boxes, width, height);
-  const holdPct = Math.round(holdOffset * 1000) / 10;
+  const holdPct = Math.ceil(holdOffset * 1000) / 10;
   const backgroundLayer = useBackground
     ? `<defs>
          <linearGradient id="birtingur-scrim" ${gradAttrs}>
            <stop offset="0%" stop-color="${scrim.color}" stop-opacity="${scrim.start}" />
            <stop offset="60%" stop-color="${scrim.color}" stop-opacity="${scrim.mid}" />
            <stop offset="${holdPct}%" stop-color="${scrim.color}" stop-opacity="${scrim.mid}" />
-           <stop offset="100%" stop-color="${scrim.color}" stop-opacity="${scrim.end}" />
+           <stop offset="100%" stop-color="${scrim.color}" stop-opacity="${holdOffset >= 1 ? scrim.mid : scrim.end}" />
          </linearGradient>
        </defs>
        <rect x="0" y="0" width="${width}" height="${height}" fill="${palette.bg}" />
