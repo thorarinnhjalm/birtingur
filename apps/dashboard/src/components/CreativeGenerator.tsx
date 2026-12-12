@@ -653,7 +653,7 @@ export function CreativeGenerator({ onComplete, onCancel, categories }: Creative
                 </span>
               </div>
               <p className="mt-2 text-sm font-bold text-slate-900">Áberandi (bold)</p>
-              <p className="text-xs text-slate-500">Dökkur bakgrunnur, stór texti.</p>
+              <p className="text-xs text-slate-500">Dökk AI-mynd í bakgrunni, ljós texti.</p>
             </Card>
             <Card
               className={
@@ -669,7 +669,7 @@ export function CreativeGenerator({ onComplete, onCancel, categories }: Creative
                 </span>
               </div>
               <p className="mt-2 text-sm font-bold text-slate-900">Létt (light)</p>
-              <p className="text-xs text-slate-500">Ljós bakgrunnur, einfalt yfirbragð.</p>
+              <p className="text-xs text-slate-500">Ljós AI-mynd í bakgrunni, dökkur texti.</p>
             </Card>
           </div>
 

@@ -318,5 +318,93 @@ describe('Nano Banana 3 — renderCreativeVariant bucketing and references', () 
       expect(c.options?.referenceImages?.[0]?.base64).toBe(TINY_PNG.toString('base64'));
     }
     expect(updated.variants[0]?.images).toHaveLength(3);
+    for (const c of calls) expect(c.options?.tone).toBe('dark');
+  });
+
+  // Owner's call 2026-12-12: every generated creative uses the image model,
+  // not just the bold template. The light template used to skip the call
+  // entirely and render a flat card.
+  it('calls the image model for the light template too, asking for a light tone', async () => {
+    const calls: Array<GenerateBackgroundOptions | undefined> = [];
+    const mockGenerator: CreativeGenerator = {
+      generateCopy: async () => [],
+      generateBackground: async (_ctx, _i, options) => {
+        calls.push(options);
+        return { buffer: TINY_JPEG, mimeType: 'image/jpeg' };
+      },
+    };
+    const uploader: CreativeUploader = {
+      upload: async ({ advertiserId, filename }) =>
+        `https://storage.test/creatives/${advertiserId}/${filename}`,
+      download: async () => {
+        throw new Error('no logo in this test');
+      },
+    };
+    const manifest: GeneratedPreviewManifest = {
+      id: 'adv_light',
+      advertiserId: 'adv_light',
+      landingUrl: 'https://braudogco.is',
+      extract: {
+        title: SAMPLE_CTX.title,
+        description: SAMPLE_CTX.description,
+        siteName: SAMPLE_CTX.siteName,
+      },
+      createdAt: new Date(),
+      status: 'copy',
+      variants: [
+        {
+          variantId: 'gen_l1',
+          copy: { headline: 'Nýbakað brauð', subline: 'Alla daga í Reykjavík', cta: 'Sjá nánar' },
+          images: [],
+        },
+      ],
+    };
+
+    const updated = await renderCreativeVariant({
+      manifest,
+      variantId: 'gen_l1',
+      sizes: [{ width: 300, height: 250 }],
+      templateId: 'light',
+      generator: mockGenerator,
+      uploader,
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.tone).toBe('light');
+    expect(updated.variants[0]?.templateId).toBe('light');
+    expect(updated.variants[0]?.images).toHaveLength(1);
+  });
+});
+
+describe('Nano Banana 3 — light tone prompt', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete process.env.GEMINI_API_KEY;
+  });
+
+  async function promptFor(tone: 'dark' | 'light' | undefined): Promise<string> {
+    process.env.GEMINI_API_KEY = 'test-key-tone';
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('nope', { status: 500 }));
+    await new GeminiCreativeGenerator().generateBackground(SAMPLE_CTX, 0, {
+      aspectRatio: '8:1',
+      tone,
+    });
+    const init = spy.mock.calls[0]?.[1];
+    return JSON.parse(String(init?.body)).contents[0].parts[0].text as string;
+  }
+
+  it('asks for a bright image under navy text for the light template', async () => {
+    const light = await promptFor('light');
+    expect(light).toContain('dark navy headline text over a light off-white scrim');
+    expect(light).toContain('left 60% calm, bright,');
+    expect(light).not.toContain('white headline text over a dark scrim');
+  });
+
+  it('keeps the dark prompt as the default', async () => {
+    const dflt = await promptFor(undefined);
+    expect(dflt).toContain('white headline text over a dark scrim');
+    expect(dflt).toContain('left 60% calm, darker,');
   });
 });

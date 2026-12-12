@@ -8,7 +8,7 @@ export interface RenderBannerInput {
   copy: GeneratedCopyVariant;
   templateId: TemplateId;
   /**
-   * Generated background for the 'bold' template (v1.5). Accepts either the
+   * Generated background (both templates since 2026-12-12). Accepts either the
    * raw PNG Buffer OR an already-base64-encoded string (Fix 2, perf):
    * `generateCreativePreviews` calls Gemini once per variant and reuses the
    * SAME buffer across all `IAB_STANDARD_SIZES` renders — encoding that
@@ -31,32 +31,52 @@ export interface RenderBannerInput {
 }
 
 /**
- * Two hand-designed Nordic-editorial banner templates (flat color blocks,
- * Inter, no stock imagery per v1's design summary):
+ * Two hand-designed Nordic-editorial banner templates (Inter, a flat
+ * palette color as base, and a generated background image on top of it when
+ * the image model returns one):
  *  - 'bold': navy block, white text, gold CTA pill. Optional generated
  *    background image (v1.5) composites underneath a near-black scrim —
  *    the scrim is dark enough that white text stays WCAG AA-readable
  *    (>=4.5:1) even in the worst case of a pure-white generated image; see
  *    the contrast assertion in templates.test.ts for the actual computation.
- *  - 'light': off-white card, navy text, navy CTA pill. Deliberately kept
- *    flat-color only — layering a photo behind dark text without inverting
- *    the whole color scheme would need a second, differently-tuned scrim,
- *    so backgrounds are v1.5's incremental step only for 'bold'.
+ *  - 'light': off-white card, navy text, navy CTA pill. Also takes a
+ *    generated background (owner's call 2026-12-12: every generated creative
+ *    uses the image model), under a light off-white scrim instead — dense
+ *    enough that the navy headline AND the slate subline stay WCAG
+ *    AA-readable (>=4.5:1) even over a pure-black generated image.
  * `variantIndex` (passed by the caller into copy/background generation, not
  * here) is what actually rotates advertisers between the two — this module
  * just renders whichever templateId it's given.
  */
 
 const PALETTE = {
-  bold: { bg: '#10265c', text: '#ffffff', sub: '#c7d2fe', ctaBg: '#f5b942', ctaText: '#1e293b' },
+  bold: { bg: '#10265c', text: '#ffffff', sub: '#e0e7ff', ctaBg: '#f5b942', ctaText: '#1e293b' },
   light: { bg: '#f7f5f0', text: '#10265c', sub: '#475569', ctaBg: '#10265c', ctaText: '#ffffff' },
 } as const;
 
 /** Scrim color/opacity for background-image compositing on the 'bold'
  * template. See templates.test.ts for the WCAG contrast proof: a pure-white
- * worst-case background still yields >=4.5:1 contrast for white text. */
+ * worst-case background still yields >=4.5:1 contrast for the white headline
+ * and the pale subline. */
 const SCRIM_COLOR = '#020617';
 const SCRIM_OPACITY = 0.62;
+
+/** Light-template scrim: the template's own off-white, so the banner keeps
+ * its "light" look with the generated image showing through. Worst case for
+ * dark text is a pure-black image; see templates.test.ts for the proof that
+ * the slate subline (the lighter of the two text colors) still reaches
+ * >=4.5:1 at LIGHT_SCRIM_OPACITY. */
+const LIGHT_SCRIM_COLOR = '#f7f5f0';
+const LIGHT_SCRIM_OPACITY = 0.84;
+
+/** Gradient stops for each template's directional scrim. `mid` is the
+ * template's proven minimum and is held from 60% out to wherever the
+ * headline/subline actually end (see `scrimHoldOffset`), so no text ever sits
+ * on a thinner scrim; only the space beyond the text opens up to `end`. */
+const SCRIM_STOPS = {
+  bold: { color: SCRIM_COLOR, start: 0.78, mid: SCRIM_OPACITY, end: 0.18 },
+  light: { color: LIGHT_SCRIM_COLOR, start: 0.92, mid: LIGHT_SCRIM_OPACITY, end: 0.3 },
+} as const;
 
 function escapeXml(s: string): string {
   return s
@@ -615,6 +635,35 @@ function logoChipLayer(
   </g>`;
 }
 
+/**
+ * Fraction (0.6–1) along the scrim gradient where the last headline/subline
+ * pixel sits: x for wide/square banners, y for tall ones (matching the
+ * gradient direction). The scrim holds its proven minimum opacity out to this
+ * point. The CTA pill and logo chip draw their own opaque backgrounds, so
+ * they do not count.
+ */
+export function scrimHoldOffset(
+  boxes: { headline?: Box | null; subline?: Box | null },
+  width: number,
+  height: number,
+): number {
+  const isTall = height > width;
+  let far = 0;
+  for (const box of [boxes.headline, boxes.subline]) {
+    if (!box) continue;
+    const edge = isTall ? (box.y + box.h) / height : (box.x + box.w) / width;
+    if (edge > far) far = edge;
+  }
+  // Box widths come from a character-count estimate, and real Inter glyphs
+  // (capitals, Þ/Æ/M/W) render up to ~14% of the banner wider than that
+  // (measured with resvg, review 2026-12-12). Pad so the scrim covers the
+  // text as drawn, not as estimated.
+  return Math.min(1, Math.max(0.6, far + SCRIM_HOLD_MARGIN));
+}
+
+/** Safety margin added past the estimated text edge; see scrimHoldOffset. */
+export const SCRIM_HOLD_MARGIN = 0.15;
+
 export function renderBannerSvg(input: RenderBannerInput): string {
   const { width, height, copy, templateId } = input;
   const palette = PALETTE[templateId];
@@ -645,7 +694,7 @@ export function renderBannerSvg(input: RenderBannerInput): string {
     hasLogo: !!logoPngBase64,
     logoAspectRatio,
   });
-  const useBackground = templateId === 'bold' && !!input.backgroundPng;
+  const useBackground = !!input.backgroundPng;
   const backgroundPngBase64 = useBackground
     ? typeof input.backgroundPng === 'string'
       ? input.backgroundPng
@@ -657,17 +706,23 @@ export function renderBannerSvg(input: RenderBannerInput): string {
   const gradAttrs = isTall
     ? 'x1="0%" y1="0%" x2="0%" y2="100%"'
     : 'x1="0%" y1="0%" x2="100%" y2="0%"';
-  // Directional scrim: keeps >= SCRIM_OPACITY (0.62, WCAG AA >= 4.5:1 even over
-  // pure white) across the entire headline/copy zone while opening up toward the
-  // visual/product edge so Nano Banana 3 artwork shines through.
+  // Directional scrim: keeps >= the template's proven minimum opacity (WCAG AA
+  // >= 4.5:1 against the worst-case image) across the entire headline/copy zone
+  // while opening up toward the visual/product edge so Nano Banana 3 artwork
+  // shines through.
+  const scrim = SCRIM_STOPS[templateId];
+  const holdOffset = scrimHoldOffset(layout.boxes, width, height);
+  const holdPct = Math.ceil(holdOffset * 1000) / 10;
   const backgroundLayer = useBackground
     ? `<defs>
          <linearGradient id="birtingur-scrim" ${gradAttrs}>
-           <stop offset="0%" stop-color="${SCRIM_COLOR}" stop-opacity="0.78" />
-           <stop offset="60%" stop-color="${SCRIM_COLOR}" stop-opacity="${SCRIM_OPACITY}" />
-           <stop offset="100%" stop-color="${SCRIM_COLOR}" stop-opacity="0.18" />
+           <stop offset="0%" stop-color="${scrim.color}" stop-opacity="${scrim.start}" />
+           <stop offset="60%" stop-color="${scrim.color}" stop-opacity="${scrim.mid}" />
+           <stop offset="${holdPct}%" stop-color="${scrim.color}" stop-opacity="${scrim.mid}" />
+           <stop offset="100%" stop-color="${scrim.color}" stop-opacity="${holdOffset >= 1 ? scrim.mid : scrim.end}" />
          </linearGradient>
        </defs>
+       <rect x="0" y="0" width="${width}" height="${height}" fill="${palette.bg}" />
        <image href="data:${backgroundMime};base64,${backgroundPngBase64}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" />
        <rect x="0" y="0" width="${width}" height="${height}" fill="url(#birtingur-scrim)" />`
     : `<rect x="0" y="0" width="${width}" height="${height}" fill="${palette.bg}" />`;
@@ -733,4 +788,4 @@ ${logoLayer}
 </svg>`;
 }
 
-export { PALETTE, SCRIM_COLOR, SCRIM_OPACITY };
+export { PALETTE, SCRIM_COLOR, SCRIM_OPACITY, LIGHT_SCRIM_COLOR, LIGHT_SCRIM_OPACITY };
